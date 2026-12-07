@@ -1,40 +1,38 @@
-# deep-think（`/deep-think`）— 多分支工程深度思考路由器
+# deep-think（`/deep-think`）— 口语许愿翻译与工程深度思考跃迁引擎
 
-一个轻量、纯 Markdown、渐进式加载的 Agent Skill：把 **7 类高价值工程与前端审美深度思考工作流** 与 **24 条工程原则速查卡**收口为统一入口，支持**自然许愿自动感知询问**与**显式 `/deep-think` 直达**，并严格遵循 **先语义路由 → 按需单读 → 不匹配即静默忽略** 协议，避免对普通小改动强套评审模板或浪费上下文窗口。
-
----
-
-## 核心特性
-
-- **三种模式无感协同（听懂外行大白话）**：
-  - **口语许愿自动感知**（配合全局规则）：无需记住任何专业术语——当你说“我有个想法…”“想要一键…”“感觉又不运行了”“这环节有点鸡肋”“界面太廉价了”时，先轻量读取路由表并用**纯大白话选择题**帮你敲定推进方式；平时日常问答与明确小活零打扰，同一任务选过一次后不再追问；
-  - **显式 `/deep-think` 直达**：输入 `/deep-think` + 诉求直达对应分支，绝不静默吞掉；
-  - **「探索拍板」与「执行内功」双态推进**：方向未定时先给对齐清单或隔离 Demo 等拍板；一旦你明确下令“修好/做掉/处理下”或主控在编码前自检时，直接把工程纪律融入代码边审边干完，不机械停在纯报告阶段。
-- **按需单读（渐进式加载）**：主入口 [SKILL.md](./SKILL.md) 仅做轻量路由，命中分支后只读取对应的 1 份 `references/*.md`（跨阶段请求最多组合 2 份），严禁一次性全量灌入。
-- **原则点名速控（24 条工程原则）**：无需写长段提示词，直接点名原则（如 `Laziness Protocol`、`Attack the Premise`、`Boundary Discipline`、`The Algorithm`、`Prove It Works`）即可作为精准裁决标尺。
-- **不匹配即静默退出**：面对常规小改动、普通事实问答或简单操作时，静默忽略本 Skill，零干扰、零上下文开销。
-- **5 条全局共用底线**：
-  1. **证据驱动与运行态自证（`Prove It Works`）**：结论必附文件路径、符号名、日志、Git 记录或真实运行态产物；修 Bug 优先先红后绿复现。
-  2. **零噪音与去 AI 味（`Anti-Slop` & `No-Comments`）**：拒绝客套话、空洞铺垫和复述代码的废话注释。
-  3. **反向禁令与权限阶梯（`Anti-Job` & `Never Block on Human`）**：不可逆/高风险动作未获批准严禁擅自执行；可逆诊断与验证自主推进。
-  4. **守卫上下文与可验窄单元（`Guard Context` & `Narrow Units`）**：重度检索下放子代理，大任务拆成带验证出口的窄单元。
-  5. **关键取舍显式原则归因**：推翻常规做法或裁决取舍时，一句点明背后的原则名及改变的决定。
+一个**渐进式单读路由 + 零依赖机械执行引擎（`scripts/dt.mjs`）**结合的 Agent Skill：把 **8 类高杠杆工程与前端审美深度思考分支** 与 **25 条工程原则速查卡**收口为统一入口。支持**自然大白话许愿自动感知**、**显式 `/deep-think` 直达**与**离席睡眠自动巡航（`cruise`）**，严格遵循 **先查代码与跑小实验 → 按需单读 1 份分支 → 机器单键闭环交付** 协议，把松散文字提醒硬化为可自动验证的工程结构。
 
 ---
 
-## 分支路由一览
+## 核心跃迁特性
 
-| 分支 | 文档 | 适用场景 |
+- **配套零依赖机械引擎（`scripts/dt.mjs`，告别纯文字软提醒）**：
+  - `node scripts/dt.mjs doctor [--public]`：0 Token 硬核校验 `SKILL.md` 行数预算（`<=65` 行护住上下文窗口）、8+1 分支完整性、Markdown 内部链接可达性及公开版隐私泄漏（PII / 内网 IP）；
+  - `node scripts/dt.mjs no-prose [repo]`：机械盘点全仓面向 Agent 的规则文档（`AGENTS.md`/`CLAUDE.md`/`GEMINI.md`/`skills`）字节与 Token 预算，并检测现有强类型/Lint/单测硬门禁；
+  - `node scripts/dt.mjs cruise-init <tsv> [goal]`：一键初始化单文件 6 列 TSV 科学巡航决策账本（`/show-me-your-work`）；
+  - `node scripts/dt.mjs ecosystem`：自动嗅探本机已注册的上下游服务与端口，赋能跨项目飞轮复用；
+  - `node scripts/dt.mjs push-check [repo] [--public]` & `node scripts/dt.mjs ship <repo> "<msg>" [--public]`：用 `/deep-think` 完成大功能变动且实测全绿后，自动拦截 `.env`/密钥/隐私泄漏并一键执行 `git commit` + 常规 `git push`（禁 `--force`），无需人工再敲“推送”。
+- **先实验后问人 & 无障碍零负担单键闭环**：
+  - **实验能定的分歧绝不烦用户**：开口提问前先采访代码库与跑几十秒原型实验，只把实验测不出的纯个人偏好与不可逆高危红线翻译成 **2~3 个纯大白话选项**交给人类拍板；
+  - **单键闭环 & 中英对照**：能连贯跑完的工序一律封装成单键闭环或离席自动巡航；自研前端默认超大热区、单层直达、已处理自动折叠；涉及全英文内容强制同步附简明中文对照。
+- **按需单读（渐进式加载）**：主入口 [SKILL.md](./SKILL.md) 严格控制在 ~55 行以内，命中分支后只单读对应的 1 份 `references/*.md`（跨阶段最多 2 份），常规问答与明确小改静默退出零开销。
+- **原则点名速控（25 条工程原则）**：覆盖 `Explain the Number`（反假提速四关质询）、`Laziness Protocol`（禁打两行传染性创可贴补丁）、`Model the Domain`（消除模糊防 Slop）、`Attack the Premise`、`The Algorithm`、`Encode Lessons in Structure`（代码园丁 `samwise`）等 25 条硬标尺。
+
+---
+
+## 8 大分支路由一览
+
+| 分支 | 文档 | 核心能力与适用场景 |
 | :--- | :--- | :--- |
-| **1. `align`**<br>需求对齐 / 反向采访 / 陌生领域翻译 / Agent 设计 | [references/align.md](./references/align.md) | 语音脑暴/零散口语先复述确认目标与边界；陌生领域用大白话翻译术语；模糊想法分轮反向采访挖掘暗默知识；按「终极目标 + Anti-Job 反向禁令 + 信任阶梯」设计 Agent/Bot 提示词。 |
-| **2. `challenge`**<br>挑战前提 + 查本质根因 + 阶跃上限思考 | [references/challenge.md](./references/challenge.md) | 识别 XY 问题与“把旧工序当目标（Goal vs Process）”；连修两次失败时立刻 `Attack the Premise` 证伪前提；沿证据链定位根因，按 `The Algorithm` 五步与极简协议对比治本、10x/100x 阶跃破局与止血方案。 |
-| **3. `spike`**<br>多版快速试错 / 爬山法迭代探索 | [references/spike.md](./references/spike.md) | 拒绝纸上谈兵，直接产出 3~5 个真正差异化的具体初稿或隔离 Demo（`Exhaust the Design Space` / `/arena`）；或围绕可量化指标先立 Benchmark 基线，单变量小步爬山法（`Hillclimbing`）迭代逼近极限。 |
-| **4. `red-team`**<br>红队证伪 + 二三阶影响推演 + 架构六纪律 | [references/red-team.md](./references/red-team.md) | 对已有的技术方案、架构设计或数据结构改动做“最强反对者”证伪，过架构六纪律（领域建模/边界/类型/幂等/删旧/先隔离再加锁），顺着真实依赖链推演二三阶连锁影响。 |
-| **5. `code-audit`**<br>代码库体检与强制减法 | [references/code-audit.md](./references/code-audit.md) | 按 ROI 排序审计：先厘清 `How`（调用链）与 `Why`（历史意图）再清历史包袱；量化读者认知跳转（`Minimize Reader Load`）；排查慢 PR/卡顿；以“删掉一半代码”压力测试做强制减法、去废话注释（`No-Comments`）与去 AI 味（`Unslop`），并拆成窄 PR 落地。 |
-| **6. `retro`**<br>复盘与从硬到软四层防坑沉淀 | [references/retro.md](./references/retro.md) | 贯彻“同一个错误绝不纠正第二次”：基于 `git log` 与返工案例聚类共性根因，按「顶层架构 → 强类型 → 自动检查（Lint/CI/Hook）→ 行为测试（先红后绿/测行为不测实现）→ Anti-Job/规则/Skill 兜底」四层防坑漏斗沉淀防线。 |
-| **7. `ui-taste`**<br>项目风格自动嗅探与 100 倍实化放大器 | [references/ui-taste.md](./references/ui-taste.md) | 先嗅探项目特征自动匹配样式与独立主色（防多项目撞衫与新旧打补丁），按「暖纸手账/贴纸实化风 · 深海环境光毛玻璃果冻 Bento · 软糖轻 3D 空间叙事」三档配方对号入座，叠加五层实化乘数。 |
-| **按需速查：24 原则卡** | [references/principles.md](./references/principles.md) | 覆盖 Core / Architecture / Verification / Delegation & Meta 共 24 条工程原则；仅在直接点名原则或做全原则体检时按需读取，不抢占默认分支。 |
-| **`ignore`**<br>静默兜底 | *不读取任何文件* | 常规小改动、普通问答等不命中任一分支的任务，直接退出并按正常模式执行。 |
+| **1. `align`**<br>口语翻译 · `/reframe` 词穷破壁 · `/sharpen` 加深 · 工序固化 | [references/align.md](./references/align.md) | 先采访代码库再问人；大白话复述对齐 5 要素；跨陌生领域按改变产出权重教 6~10 个高杠杆专业词破壁（`/reframe`）并四问加深不扩范围（`/sharpen`）；跑通工序一键固化（`/automate-me`）。 |
+| **2. `challenge`**<br>拆假前提 · 禁创可贴补丁 · `Explain the Number` · 四段漏斗 | [references/challenge.md](./references/challenge.md) | 反 XY 问题与 `The Algorithm` 五步裁剪；连挂 2 次立即 `Attack the Premise`；严禁打传染全仓的两行创可贴补丁；4 道关质询虚高提速/跑分数字；海量淘金采用 L0~L3 四段自进化漏斗。 |
+| **3. `spike`**<br>多版竞争原型试错 · 防作弊公平爬山刷分 | [references/spike.md](./references/spike.md) | 隔离目录并行产出 2~4 个真差异化可交互原型（`/arena`）；或冻结冷热基准标尺与防作弊探针（`Eval Hygiene`），单变量小步爬山刷分、退化即回滚。 |
+| **4. `red-team`**<br>红队证伪 · `/statechart` 状态图 · 五段式真机验收 | [references/red-team.md](./references/red-team.md) | 画出 20 边以内用户视角人话状态流转图（Mermaid `stateDiagram-v2`），猎杀并发/超时/重试下的隐式不变量反例；过架构六纪律与 `Launch → Doctor → Drive → Evidence → Cleanup` 五段式真机验收。 |
+| **5. `code-audit`**<br>项目体检 · 删一半代码减法 · `/no-prose` 规则消融除草 | [references/code-audit.md](./references/code-audit.md) | 先清 `How/Why` 再卸历史包袱；量化读者认知跳数；排查慢 PR/卡顿；“删掉 30%~50% 代码”高压减法与去废话注释；用 `/no-prose` 三桶分类 + A/B/C 盲测消融将冗长规则转铸为受限 API/类型/Lint。 |
+| **6. `retro`**<br>`samwise` 四层结构焊死 · 属性测试 · 结项内在三问 | [references/retro.md](./references/retro.md) | 结合未提交现场与 `git log` 聚类结构根因；按「顶层受限 API → 强类型 → 自动除草门禁 → 属性测试（Property-based Test）覆盖整类输入 → Anti-Job 软兜底」焊死漏洞；结项激发第一人称灵魂三问。 |
+| **7. `ui-taste`**<br>项目风格自动嗅探 · `extract-taste` 参考站反编译 · 100 倍实化 | [references/ui-taste.md](./references/ui-taste.md) | 自动嗅探项目类型匹配「暖纸贴纸/手账 · 深海毛玻璃 Bento · 软糖轻 3D」与独立主色；支持实测反编译任意参考站 `:root` 语义 Token 与 3~6 条比例规则上隔离画布验味；叠加五步实化乘数。 |
+| **8. `cruise`**<br>`/figure-it-out` 离席睡眠巡航 · TSV 决策账本 · 一页晨报 | [references/cruise.md](./references/cruise.md) | 面向“我去睡了你自己摸索跑通为止”：先立客观裁判与 `decision-log.tsv` 单文件账本，科学假设循环自主试错、连败 2 次自动换路、遇高危红线记 `open` 安全绕行，醒来交付 30 秒可读的一页极简晨报。 |
+| **按需速查：25 原则卡** | [references/principles.md](./references/principles.md) | 覆盖 Core / Architecture / Verification / Delegation & Meta 共 25 条工程原则；按需点名读取。 |
 
 ---
 
@@ -42,78 +40,69 @@
 
 ```text
 deep-think/
-├── SKILL.md                  # 统一入口：触发模式协议、7 分支路由表与 5 条全局共用底线
+├── SKILL.md                  # 轻量主路由（<=65 行硬预算）：双态协议、8 分支路由表与 8 条全局底线
+├── scripts/
+│   ├── dt.mjs                # 零依赖机械引擎：doctor / no-prose / cruise-init / ecosystem / push-check / ship
+│   └── dt.test.mjs           # Node 原生自动化测试套件（含属性不变量、防泄密预检与自动推送测试）
 ├── references/
-│   ├── align.md              # 分支 1：需求对齐 / 反向采访 / 陌生领域翻译 / Agent 目标与 Anti-Job
-│   ├── challenge.md          # 分支 2：挑战前提 / 本质根因 / 10x-100x 阶跃上限思考
-│   ├── spike.md              # 分支 3：多版竞争原型试错 / 爬山法指标迭代
-│   ├── red-team.md           # 分支 4：红队证伪 / 二三阶影响推演 / 架构六纪律
-│   ├── code-audit.md         # 分支 5：代码库体检（历史包袱 / 认知成本 / 慢 PR 卡顿 / 强制减法）
-│   ├── retro.md              # 分支 6：复盘与从硬到软四层防坑沉淀
-│   ├── ui-taste.md           # 分支 7：前端审美基因与 100 倍实化放大器
-│   └── principles.md         # 按需速查卡：24 条工程原则（Principle Steering）
+│   ├── align.md              # 分支 1：需求翻译 / /reframe 词穷破壁 / /sharpen 加深 / 工序固化
+│   ├── challenge.md          # 分支 2：挑战前提 / 禁创可贴补丁 / Explain the Number / 四段漏斗
+│   ├── spike.md              # 分支 3：多版竞争原型试错 / 公平基准爬山刷分
+│   ├── red-team.md           # 分支 4：红队证伪 / /statechart 状态图 / 五段式真机验收
+│   ├── code-audit.md         # 分支 5：代码体检 / 删一半代码减法 / /no-prose 规则消融与除草
+│   ├── retro.md              # 分支 6：samwise 四层结构焊死 / 属性测试 / 结项内在三问
+│   ├── ui-taste.md           # 分支 7：风格自动嗅探 / extract-taste 参考站反编译 / 100 倍实化
+│   ├── cruise.md             # 分支 8：/figure-it-out 离席睡眠巡航 / TSV 账本 / 一页晨报
+│   └── principles.md         # 按需速查卡：25 条工程原则（Principle Steering）
 ├── LICENSE                   # MIT License
 └── README.md
 ```
 
 ---
 
-## 安装方式
+## 安装与自检
 
 ### 方式一：Google Antigravity 全局安装
 
 ```bash
 git clone https://github.com/lhg-x/deep-think.git ~/.gemini/config/skills/deep-think
+node ~/.gemini/config/skills/deep-think/scripts/dt.mjs doctor
 ```
 
-### 方式二：项目级安装（`.agents/skills/`）
+### 方式二：项目级安装（`.agents/skills/`）或 Skills CLI
 
 ```bash
 git clone https://github.com/lhg-x/deep-think.git .agents/skills/deep-think
+# 或
+npx skills add lhg-x/deep-think
 ```
 
-### 方式三：使用 Skills CLI
+### 运行内置测试与 `/no-prose` 盘点
 
 ```bash
-npx skills add lhg-x/deep-think
+node --test scripts/dt.test.mjs
+node scripts/dt.mjs doctor --public
+node scripts/dt.mjs no-prose .
 ```
 
 ---
 
 ## 可选：开启“口语许愿自动感知询问”
 
-如果你平时习惯用日常大白话“许愿”而不手打 `/deep-think`，可将下方规则片段加入 `~/.gemini/GEMINI.md` 或项目 `AGENTS.md`（若同时使用了“先问清单之外直接干活”类全局规则，记得在其中为本条留出合法询问绿灯）：
+将下方规则片段加入 `~/.gemini/GEMINI.md` 或项目 `AGENTS.md`，即可在日常大白话许愿时自动触发无黑话推进确认（日常问答与明确小改零打扰）：
 
 ```markdown
 ## 口语许愿自动感知与 `/deep-think` 意图翻译
-- **核心原则（听懂外行大白话）**：用户习惯用日常口语“许愿”或描述体感痛点，主控主动识别弦外之音并映射为工程方法，向用户确认时全程只说人话、严禁抛英文缩写或工程黑话。
-- **防打扰闸门（以下场景严禁弹窗询问，直接干活）**：
-  1. 纯事实问答、查命令/文档、局部明确小改动；
-  2. 已明确命中其他垂直专用技能且目标清晰的任务；
-  3. 目标与方案已明确的中大型开发/重构（直接把 `deep-think` 当静默内功边审边做完，不弹窗打断）；
-  4. 同任务冷却期：同一任务链路内已回答过一次推进方式询问后，后续轮次不再重复追问；只读子代理/隔离评审模式同样禁止触发。
-- **口语许愿自动感知信号（未手打 `/deep-think`，出现以下口语表达时触发）**：
-  - 模糊许愿 / 0→1 新点子 / 不知怎么用：如“我有个想法/构想…”、“我想要在界面里一键…”、“我还不知道怎么用，能给个快捷方式吗”、“这方面我不懂，你能帮我做什么”（→ `align` 或 `spike`）；
-  - 反复踩坑 / 吐槽鸡肋 / 求颠覆升级：如“感觉它又不运行了/又挂了”、“怎么改了两次还是不行”、“这环节有点鸡肋”、“能不能比之前强 100 倍/彻底重做”（→ `challenge` 或 `retro`）；
-  - 体感不满 / 做前端 UI / 想先看样子：如“帮我做个前端界面/给点 UI 建议”、“这个页面有点丑/太廉价了”、“要有小巧思/把美感放大 100 倍”、“先做个界面大纲让我看看”、“做几版挑挑”（→ `ui-taste` + `spike`，精修可联动体验打磨技能）；
-  - 开放求迭代 / 嫌臃肿想大改 / 离场验收：如“还能怎么迭代”、“越改越乱了，全面整改”、“离开局域网/换机器还能不能稳用，验收一下”（→ `challenge` / `code-audit` / `red-team`）。
-- **先读路由入口 → 大白话一问 → 选后单读分支**：
-  1. 识别到上述口语信号时，第一步先轻量读取 `~/.gemini/config/skills/deep-think/SKILL.md`（禁预读 `references/*.md`），可同步做必要只读实查；
-  2. 用一次选择题把用户原话翻译成 2~3 个纯大白话推进选项，直接写清“这么做你会先看到什么结果”（首项标 `(Recommended)`，末项固定附带「不用先梳理，按常规方式直接开干」）；
-  3. 用户点选后再单读对应的 1 份 `references/*.md` 执行；选“直接开干”则静默跳过。
+- **核心原则（听懂外行大白话）**：用户用日常口语“许愿”或描述体感痛点时，主动识别并映射为工程方法；确认时全程只说人话、严禁抛英文缩写或黑话。
+- **防打扰闸门（以下场景严禁弹窗询问，直接干活）**：纯事实问答与局部明确小改；已命中其他专用技能且目标清晰；目标与方案已明确的中大型开发/重构（直接把 `deep-think` 当静默内功边审边做完）；同一任务链路已问过一次的后续轮次。
+- **口语许愿自动感知信号（未手打 `/deep-think` 时触发）**：
+  - 模糊许愿 / 0→1 新点子 / 陌生领域词穷：如“我有个想法…”、“想要在界面一键…”、“这方面我不懂你能帮我做什么”、“把刚才跑通的固化下来”（→ `align` 或 `spike`）；
+  - 反复踩坑 / 吐槽鸡肋 / 质疑假提速 / 求颠覆升级：如“感觉又不运行了”、“连改两次没好”、“这环节有点鸡肋”、“提速数字真的假的”、“比之前强 100 倍”（→ `challenge` 或 `retro`）；
+  - 体感不满 / 做前端 UI / 丢参考站吸审美：如“帮我做个前端界面”、“照这个网站的感觉做”、“页面太丑/太廉价”、“把美感放大 100 倍”、“做几版挑挑”（→ `ui-taste` + `spike`）；
+  - 开放求迭代 / 代码或规则臃肿 / 离场验收 / 睡眠巡航：如“还能怎么迭代”、“越改越乱/规则越写越长，全面瘦身”、“带出门/换机器还能稳用吗，验收下”、“我去睡了你自己摸索跑通为止”（→ `challenge` / `code-audit` / `red-team` / `cruise`）。
+- **先查代码与跑小实验 → 大白话一问 → 选后单读分支**：先轻量读取 `deep-think/SKILL.md`（禁预读 `references/*.md`）并做必要只读实查与小实验；用一次选择题给出 2~3 个大白话推进选项（首项标 `(Recommended)`，末项附「不用先梳理，按常规方式直接开干」）；点选后再单读对应 1 份 `references/*.md` 执行。
+- **大功能改动验绿自动直推**：凡用 `/deep-think` 完成大功能升级、重构或前端大改，实测验证与 `dt.mjs push-check` 防泄密预检通过后，对已配远端的 Git 仓库直接执行 `dt.mjs ship`（`commit` + 常规 `push`，禁 `--force`）自动直推，无需停下追问“要不要推送”。
 ```
-
----
-
-## 使用示例
-
-- **需求对齐 / Agent 设计（`align`）**：`/deep-think 我想做个自动整理竞品日报的助手，先反向采访我捋清目标，再帮我设计提示词和 Anti-Job 禁令`
-- **挑战前提 / 阶跃优化（`challenge`）**：`/deep-think 这个导入接口太慢且连改两次都没好，按 Attack the Premise 查前提并给出提速 100 倍思路`
-- **多版试错 / 爬山法（`spike`）**：`/deep-think 别光列方案了，直接出 4 版不同交互原型挑一挑` 或 `/deep-think 用爬山法把解析耗时压下来`
-- **方案红队挑刺（`red-team`）**：`/deep-think red-team 过一遍这个分表迁移方案的架构六纪律和二三阶影响`
-- **代码体检 / 强制减法（`code-audit`）**：`/deep-think code-audit 审计 src/core，查清 How/Why 后先做减法删一半冗余并清理废话注释`
-- **复盘与四层防坑（`retro`）**：`/deep-think retro 复盘最近两周的回滚，按从硬到软四层防坑堵死漏洞`
-- **点名 24 原则速控**：`/deep-think 用 Boundary Discipline 和 Type System Discipline 审一下这几个文件`
 
 ---
 
