@@ -12,6 +12,8 @@ import {
   inspectEcosystem,
   runPushPreflight,
   runShip,
+  runPulse,
+  manageImpossible,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -155,6 +157,65 @@ test('runPushPreflight & runShip block .env/secrets and auto-push clean commits 
       encoding: 'utf8',
     }).trim();
     assert.equal(remoteSha, shipped.sha);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runPulse measures git revert-rate slop signal and detects expired @sunset experiments', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-pulse-'));
+  try {
+    execFileSync('git', ['init', '-b', 'main', tmp]);
+    execFileSync('git', ['-C', tmp, 'config', 'user.email', 'bot@example.com']);
+    execFileSync('git', ['-C', tmp, 'config', 'user.name', 'Test Bot']);
+
+    fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, 'src', 'flags.js'),
+      [
+        '// @sunset 2025-05-01 | >=15% WAU retention',
+        'export const expOld = true;',
+        '// @sunset 2099-12-31 | >=20% conversion',
+        'export const expFuture = true;',
+      ].join('\n')
+    );
+    execFileSync('git', ['-C', tmp, 'add', '-A']);
+    execFileSync('git', ['-C', tmp, 'commit', '-m', 'feat: add experimental flags']);
+    fs.appendFileSync(path.join(tmp, 'src', 'flags.js'), '\nexport const x = 1;\n');
+    execFileSync('git', ['-C', tmp, 'commit', '-am', 'Revert "bad experiment"']);
+
+    const pulse = runPulse(tmp, { days: 30, nowIso: '2026-12-07' });
+    assert.equal(pulse.totalCommits, 2);
+    assert.equal(pulse.revertCommits, 1);
+    assert.equal(pulse.revertRatePct, 50);
+    assert.equal(pulse.slopAlert, true);
+    assert.equal(pulse.expiredSunsets.length, 1);
+    assert.equal(pulse.expiredSunsets[0].killDate, '2025-05-01');
+    assert.equal(pulse.activeSunsets.length, 1);
+    assert.equal(pulse.activeSunsets[0].killDate, '2099-12-31');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('manageImpossible adds, lists, and resolves capability-boundary benchmark entries', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-imp-'));
+  try {
+    const added = manageImpossible(tmp, 'add', {
+      task: 'Zero-downtime SQLite to Postgres live replication',
+      failedCheck: 'consistency-probe failed under 500 concurrent writes',
+      prompt: 'Migrate active DB with <10ms cutover',
+      nowIso: '2026-12-07',
+    });
+    assert.equal(added.ok, true);
+    assert.equal(added.openCount, 1);
+
+    const resolved = manageImpossible(tmp, 'resolve', {
+      query: 'SQLite to Postgres',
+      nowIso: '2026-12-08',
+    });
+    assert.equal(resolved.openCount, 0);
+    assert.equal(resolved.resolvedCount, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

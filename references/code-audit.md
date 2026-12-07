@@ -8,7 +8,7 @@
 
 ### 1. 先界定审计范围与机械盘点
 - 优先采用用户指定的目录、模块或时间窗口；未指定时锁定核心业务目录与高变更热点模块（连读 >5 个大文件或查长 `git log` 下放 `research` 子代理）。
-- 涉及规则/文档膨胀体检时，先运行 `node <skill-dir>/scripts/dt.mjs no-prose <repo-dir>` 机械盘点全仓面向 Agent 的 `.md`/规则字节数、Token 占用与现有自动门禁。
+- 先运行 `node <skill-dir>/scripts/dt.mjs pulse <repo-dir>` 机械扫描近 30 天**回滚率（`Revert rate` 垃圾探测仪）**与**已过 `@sunset` 默认终止日却未拆除的僵尸实验功能**；涉及规则/文档膨胀体检时同步跑 `node <skill-dir>/scripts/dt.mjs no-prose <repo-dir>` 盘点 Token 占用与自动门禁。
 
 ### 2. 按诉求聚焦五大审计维度（可单选或组合）
 
@@ -22,8 +22,8 @@
 - **维度 C — 慢 PR 与运行时性能卡顿（`Explain the Number`）**
   - 明确区分“PR/CI 流程慢”与“运行时卡顿”；结合真实 Git diff、热路径 Profiling 或基准实测定位瓶颈（缺少实测数据时诚实指出证据缺口，严禁无数据瞎猜或报空洞提速数字）。
 
-- **维度 D — 强制减法与去 AI 味（删掉一半代码压力测试）**
-  - **先减后加（`Subtract Before You Add` & `Laziness Protocol`）**：施加“不破核心功能删掉 30%~50% 代码”的高压目标，重点铲除：永不触发的死分支/废弃开关、只有单一调用方的薄透传层、互相打架的创可贴补丁、散落的重复数据源；
+- **维度 D — 强制减法、到期实验日落清理与去 AI 味（删掉一半代码压力测试）**
+  - **先减后加与到期必砍（`Subtract Before You Add` & `Sunset Enforcement`）**：施加“不破核心功能删掉 30%~50% 代码”的高压目标，重点铲除：**已过 `@sunset` 终止日未达留存门槛的“学习态”僵尸实验功能**、永不触发的死分支/废弃开关、只有单一调用方的薄透传层、互相打架的创可贴补丁、散落的重复数据源；
   - **去废话注释与去 AI 味（`No-Comments` & `Unslop`）**：删净复述代码表面意思的注释与掩盖 Hack 的借口注释（仅保留外部协议或反直觉约束说明），清理文档套话。
 
 - **维度 E — `/no-prose` 规则文档负债审计与 `samwise` 除草（`Nuance Leads to Slop`）**

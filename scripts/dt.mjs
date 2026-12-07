@@ -8,6 +8,8 @@
  *   4. ecosystem [registry-json]   Print compact local app/port capabilities for flywheel reuse
  *   5. push-check [repo] [--public] Mechanical secret/PII/doctor preflight before auto-pushing
  *   6. ship <repo> <msg> [--public] Zero-prompt commit + normal git push after passing preflight
+ *   7. pulse [repo] [--days=30]     Revert-rate slop detector + @sunset Kill-Date zombie scanner
+ *   8. impossible [repo] [action]   Manage IMPOSSIBLE.md capability-boundary calibration ledger
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -328,10 +330,139 @@ export function runShip(repoDir, message, { checkPrivacy = false, dryRun = false
   return { ...pre, shipped: true, sha };
 }
 
+export function runPulse(repoDir = process.cwd(), { days = 30, nowIso } = {}) {
+  const root = path.resolve(repoDir);
+  const today = String(nowIso || new Date().toISOString()).slice(0, 10);
+  let totalCommits = 0;
+  let revertCommits = 0;
+
+  try {
+    const inside = gitOut(root, ['rev-parse', '--is-inside-work-tree']);
+    if (inside === 'true') {
+      const logArgs = ['log', '--pretty=format:%s'];
+      if (days > 0) logArgs.splice(1, 0, `--since=${days} days ago`);
+      const subjects = gitOut(root, logArgs)
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      totalCommits = subjects.length;
+      const revertRe = /^(revert[:\s"(]|rollback[:\s"(]|回滚[:\s"（(]?)/i;
+      revertCommits = subjects.filter((s) => revertRe.test(s)).length;
+    }
+  } catch {
+    // empty repo or non-git folder
+  }
+
+  const revertRatePct = totalCommits
+    ? Number(((revertCommits / totalCommits) * 100).toFixed(1))
+    : 0;
+  const slopAlert = revertCommits >= 1 && revertRatePct >= 10;
+
+  const sunsetRe = /(?:@sunset|KILL_DATE:)\s*(\d{4}-\d{2}-\d{2})(?:\s*[|—-]\s*([^\r\n*]+))?/g;
+  const scanExts = /\.(mjs|cjs|js|ts|tsx|jsx|py|go|rs|java|rb|md|yaml|yml|json)$/i;
+  const expiredSunsets = [];
+  const activeSunsets = [];
+
+  for (const file of walkFiles(root, (_, name) => scanExts.test(name))) {
+    const rel = path.relative(root, file);
+    if (/\.(test|spec)\./i.test(rel)) continue;
+    if (fs.statSync(file).size > 1024 * 1024) continue;
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    lines.forEach((ln, idx) => {
+      sunsetRe.lastIndex = 0;
+      let m;
+      while ((m = sunsetRe.exec(ln)) !== null) {
+        const entry = {
+          file: rel,
+          line: idx + 1,
+          killDate: m[1],
+          metric: (m[2] || '').trim() || 'unspecified retention threshold',
+        };
+        if (entry.killDate <= today) expiredSunsets.push(entry);
+        else activeSunsets.push(entry);
+      }
+    });
+  }
+
+  return {
+    root,
+    windowDays: days,
+    today,
+    totalCommits,
+    revertCommits,
+    revertRatePct,
+    slopAlert,
+    expiredSunsets,
+    activeSunsets,
+  };
+}
+
+export function manageImpossible(
+  targetPath = process.cwd(),
+  action = 'list',
+  { task = '', failedCheck = '', prompt = '', query = '', nowIso } = {}
+) {
+  const resolved = path.resolve(targetPath);
+  const file = resolved.endsWith('.md') ? resolved : path.join(resolved, 'IMPOSSIBLE.md');
+  const today = String(nowIso || new Date().toISOString()).slice(0, 10);
+
+  if (action === 'add') {
+    const cleanTask = String(task).replace(/[\r\n]+/g, ' ').trim();
+    const cleanCheck = String(failedCheck).replace(/[\r\n]+/g, ' ').trim();
+    const cleanPrompt = String(prompt || 'N/A').replace(/[\r\n]+/g, ' ').trim();
+    if (!cleanTask || !cleanCheck) {
+      return { ok: false, issues: ['Both task and failedCheck are required for impossible add'] };
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (!fs.existsSync(file)) {
+      fs.writeFileSync(
+        file,
+        '# IMPOSSIBLE.md — Agent 能力边界活体校准账本\n\n> 记录当前模型或验收器暂未攻克的真实任务。每次新模型发布或验证底座升级时重跑，用实证校准野心上限。\n',
+        'utf8'
+      );
+    }
+    const block = `\n## [OPEN] ${today} · ${cleanTask}\n- **Failed Check**: ${cleanCheck}\n- **Prompt / Context**: ${cleanPrompt}\n`;
+    fs.appendFileSync(file, block, 'utf8');
+  } else if (action === 'resolve' && fs.existsSync(file) && query) {
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    const updated = lines.map((ln) =>
+      ln.startsWith('## [OPEN]') && ln.toLowerCase().includes(String(query).toLowerCase())
+        ? ln.replace('## [OPEN]', `## [RESOLVED ${today}]`)
+        : ln
+    );
+    fs.writeFileSync(file, updated.join('\n'), 'utf8');
+  }
+
+  if (!fs.existsSync(file)) {
+    return { ok: true, exists: false, file, openCount: 0, resolvedCount: 0, entries: [] };
+  }
+
+  const raw = fs.readFileSync(file, 'utf8');
+  const entries = [];
+  const headingRe = /^## \[(OPEN|RESOLVED[^\]]*)\]\s*(\d{4}-\d{2}-\d{2})\s*·\s*(.+)$/gm;
+  let m;
+  while ((m = headingRe.exec(raw)) !== null) {
+    entries.push({
+      status: m[1].startsWith('OPEN') ? 'open' : 'resolved',
+      date: m[2],
+      task: m[3].trim(),
+    });
+  }
+  return {
+    ok: true,
+    exists: true,
+    file,
+    openCount: entries.filter((e) => e.status === 'open').length,
+    resolvedCount: entries.filter((e) => e.status === 'resolved').length,
+    entries,
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const flags = new Set(process.argv.slice(3).filter((a) => a.startsWith('--')));
+  const daysFlag = process.argv.slice(3).find((a) => a.startsWith('--days='));
   const pos = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-  const [cmd = 'doctor', arg1, arg2] = pos;
+  const [cmd = 'doctor', arg1, arg2, arg3, arg4, arg5] = pos;
   const checkPrivacy = flags.has('--public');
   const dryRun = flags.has('--dry-run');
 
@@ -377,8 +508,25 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     const res = runShip(arg1, arg2, { checkPrivacy, dryRun });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'pulse') {
+    const days = daysFlag ? Number(daysFlag.split('=')[1]) || 30 : 30;
+    const res = runPulse(arg1 || process.cwd(), { days });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'impossible') {
+    const sub = ['list', 'add', 'resolve'].includes(arg2) ? arg2 : 'list';
+    const target = arg1 || process.cwd();
+    const res = manageImpossible(target, sub, {
+      task: arg3,
+      failedCheck: arg4,
+      prompt: arg5,
+      query: arg3,
+    });
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
   } else {
-    console.error(`Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship`);
+    console.error(
+      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible`
+    );
     process.exit(2);
   }
 }
