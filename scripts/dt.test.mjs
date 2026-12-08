@@ -14,6 +14,8 @@ import {
   runShip,
   runPulse,
   manageImpossible,
+  runEvolve,
+  manageWorktree,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -216,6 +218,132 @@ test('manageImpossible adds, lists, and resolves capability-boundary benchmark e
     });
     assert.equal(resolved.openCount, 0);
     assert.equal(resolved.resolvedCount, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runEvolve enforces 3-question anti-noise gate, repeat-offense escalation, and hardening ratio', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-evolve-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmp, 'SKILL.md'),
+      '# Rules\n严禁在下游打两行创可贴补丁绕过根因。\n'
+    );
+
+    // 1. Repeat offense (/evolve correct) on existing prose rule MUST demand structural escalation
+    const repeat = runEvolve(tmp, 'check', {
+      candidate: '严禁在下游打两行创可贴补丁绕过真实根因',
+      kind: 'correct',
+    });
+    assert.equal(repeat.ok, false);
+    assert.ok(repeat.issues.some((x) => x.includes('Repeat-Offense Escalation')));
+
+    // 2. Bloated multi-line rule rejected by Gate 3
+    const bloated = runEvolve(tmp, 'check', {
+      candidate: 'Line 1\nLine 2\nLine 3',
+      kind: 'add',
+    });
+    assert.equal(bloated.ok, false);
+    assert.ok(bloated.issues.some((x) => x.includes('Gate 3')));
+
+    // 3. Crisp novel judgment passes check
+    const crisp = runEvolve(tmp, 'check', {
+      candidate: '外部汇率接口超时必须回退至最近一次带时间戳签名缓存，严禁静默按 1:1 结算。',
+      kind: 'add',
+    });
+    assert.equal(crisp.ok, true);
+
+    // 4. Hardening ratio alert triggers when pure prose exceeds 40%
+    runEvolve(tmp, 'log', { kind: 'add', mechanism: 'prose', summary: 'soft rule 1' });
+    runEvolve(tmp, 'log', { kind: 'add', mechanism: 'prose', summary: 'soft rule 2' });
+    const statusAlert = runEvolve(tmp, 'log', {
+      kind: 'correct',
+      mechanism: 'test',
+      summary: 'property test for fx timeout',
+    });
+    assert.equal(statusAlert.totalEntries, 3);
+    assert.equal(statusAlert.proseBloatAlert, true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('manageWorktree creates, lists, and cleanly removes isolated M3 git worktrees', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-wt-repo-'));
+  try {
+    execFileSync('git', ['init', '-b', 'main', tmp]);
+    execFileSync('git', ['-C', tmp, 'config', 'user.email', 'bot@example.com']);
+    execFileSync('git', ['-C', tmp, 'config', 'user.name', 'Test Bot']);
+    fs.writeFileSync(path.join(tmp, 'index.js'), 'export const v = 1;\n');
+    execFileSync('git', ['-C', tmp, 'add', '-A']);
+    execFileSync('git', ['-C', tmp, 'commit', '-m', 'init']);
+
+    const created = manageWorktree(tmp, 'create', { slug: 'proto-a' });
+    assert.equal(created.ok, true);
+    assert.ok(fs.existsSync(path.join(created.worktreePath, 'index.js')));
+
+    const listed = manageWorktree(tmp, 'list');
+    assert.equal(listed.dtWorktrees.length, 1);
+
+    const removed = manageWorktree(tmp, 'remove', { slug: 'proto-a' });
+    assert.equal(removed.ok, true);
+    assert.equal(fs.existsSync(created.worktreePath), false);
+
+    // Pure CJK slug must encode cleanly without git invalid branch crash
+    const cjkWt = manageWorktree(tmp, 'create', { slug: '方案一' });
+    assert.equal(cjkWt.ok, true);
+    assert.match(cjkWt.branch, /^dt\/wt-[0-9a-f]+$/);
+    const cjkRemoved = manageWorktree(tmp, 'remove', { slug: '方案一' });
+    assert.equal(cjkRemoved.ok, true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI supports omitted optional [dir]/[repo] in evolve/worktree/impossible and blocks .local git author on --public', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-cli-opt-'));
+  const dtBin = path.join(__dirname, 'dt.mjs');
+  try {
+    // 1. Omitted [dir] in `evolve check` MUST fail-closed on 3-line bloated rule (never silently pass as status!)
+    assert.throws(() => {
+      execFileSync(process.execPath, [dtBin, 'evolve', 'check', 'line1\nline2\nline3'], {
+        cwd: tmp,
+        stdio: 'pipe',
+      });
+    });
+
+    // 2. Omitted [repo] in `impossible add` writes IMPOSSIBLE.md in cwd
+    execFileSync(
+      process.execPath,
+      [dtBin, 'impossible', 'add', 'Hard distributed lock', 'jepsen-linearizability-check'],
+      { cwd: tmp, stdio: 'pipe' }
+    );
+    assert.equal(fs.existsSync(path.join(tmp, 'IMPOSSIBLE.md')), true);
+
+    // 3. Omitted [repo] in `worktree create` + `--public` blocking .local git author email
+    execFileSync('git', ['init', '-b', 'main', tmp]);
+    execFileSync('git', ['-C', tmp, 'config', 'user.email', 'dev@MacBook-Air.local']);
+    execFileSync('git', ['-C', tmp, 'config', 'user.name', 'Local Dev']);
+    execFileSync('git', ['-C', tmp, 'remote', 'add', 'origin', 'https://example.com/r.git']);
+    fs.writeFileSync(path.join(tmp, 'a.js'), 'export const a = 1;\n');
+    const pre = runPushPreflight(tmp, { checkPrivacy: true });
+    assert.equal(pre.ok, false);
+    assert.ok(pre.issues.some((x) => x.includes('non-public git author email')));
+
+    execFileSync('git', ['-C', tmp, 'add', '-A']);
+    execFileSync('git', ['-C', tmp, 'commit', '-m', 'init']);
+    const wtOut = JSON.parse(
+      execFileSync(process.execPath, [dtBin, 'worktree', 'create', '方案二'], {
+        cwd: tmp,
+        encoding: 'utf8',
+      })
+    );
+    assert.equal(wtOut.ok, true);
+    execFileSync(process.execPath, [dtBin, 'worktree', 'remove', '方案二'], {
+      cwd: tmp,
+      stdio: 'pipe',
+    });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

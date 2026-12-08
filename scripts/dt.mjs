@@ -10,8 +10,11 @@
  *   6. ship <repo> <msg> [--public] Zero-prompt commit + normal git push after passing preflight
  *   7. pulse [repo] [--days=30]     Revert-rate slop detector + @sunset Kill-Date zombie scanner
  *   8. impossible [repo] [action]   Manage IMPOSSIBLE.md capability-boundary calibration ledger
+ *   9. evolve [dir] <action> [...]  M4 Infinite RSI gate: 3-question anti-noise check & hardening ledger
+ *  10. worktree [repo] <action>     M3 isolated git worktree sandbox (create / list / remove)
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -53,6 +56,19 @@ function walkFiles(dir, predicate, out = [], depth = 0) {
   return out;
 }
 
+function buildPiiRegex(flags = '') {
+  return new RegExp(
+    [
+      '/' + 'Users/[A-Za-z0-9_-]+',
+      '/' + 'Volumes/[A-Za-z0-9_-]+/',
+      '192' + '\\.168\\.\\d+\\.\\d+',
+      '\\b10' + '\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\b',
+      '\\b172' + '\\.(?:1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}\\b',
+    ].join('|'),
+    flags
+  );
+}
+
 export function runDoctor(skillDir = DEFAULT_SKILL_DIR, { checkPrivacy = false } = {}) {
   const issues = [];
   const skillPath = path.join(skillDir, 'SKILL.md');
@@ -85,8 +101,17 @@ export function runDoctor(skillDir = DEFAULT_SKILL_DIR, { checkPrivacy = false }
       }
     }
     if (checkPrivacy) {
-      const piiRe = new RegExp(['/' + 'Users/[A-Za-z0-9_-]+', '192' + '\\.168\\.\\d+\\.\\d+'].join('|'), 'g');
-      const hit = content.match(piiRe);
+      const hit = content.match(buildPiiRegex('g'));
+      if (hit) {
+        issues.push(`Privacy leak in ${path.relative(skillDir, file)}: ${hit[0]}`);
+      }
+    }
+  }
+
+  if (checkPrivacy) {
+    const codeFiles = walkFiles(skillDir, (_, name) => /\.(mjs|cjs|js|ts|json|sh)$/i.test(name));
+    for (const file of codeFiles) {
+      const hit = fs.readFileSync(file, 'utf8').match(buildPiiRegex('g'));
       if (hit) {
         issues.push(`Privacy leak in ${path.relative(skillDir, file)}: ${hit[0]}`);
       }
@@ -178,11 +203,25 @@ export function initCruiseLog(tsvPath, goal = 'autonomous-cruise') {
 }
 
 export function inspectEcosystem(customPath) {
-  const candidates = [
-    customPath,
-    process.env.DECK_REGISTRY_PATH,
-    '/Volumes/work/antigravity/apps/data/registry.json',
-  ].filter(Boolean);
+  const candidates = [customPath, process.env.DECK_REGISTRY_PATH].filter(Boolean);
+  let cur = path.resolve(process.cwd());
+  for (let i = 0; i < 6; i++) {
+    candidates.push(path.join(cur, 'data', 'registry.json'));
+    candidates.push(path.join(cur, 'apps', 'data', 'registry.json'));
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  const volRoot = '/' + 'Volumes';
+  if (fs.existsSync(volRoot)) {
+    try {
+      for (const v of fs.readdirSync(volRoot)) {
+        candidates.push(path.join(volRoot, v, 'antigravity', 'apps', 'data', 'registry.json'));
+      }
+    } catch {
+      // ignore unreadable mount points
+    }
+  }
 
   for (const p of candidates) {
     if (fs.existsSync(p)) {
@@ -243,6 +282,19 @@ export function runPushPreflight(repoDir = process.cwd(), { checkPrivacy = false
     issues.push('Unable to query git remotes');
   }
 
+  if (checkPrivacy) {
+    try {
+      const ident = gitOut(root, ['var', 'GIT_AUTHOR_IDENT']);
+      if (/<[^>]*(?:\.local\b|\b192\.168\.|\b10\.|\b172\.(?:1[6-9]|2\d|3[01])\.)[^>]*>/i.test(ident)) {
+        issues.push(
+          `Blocked non-public git author email in repo (${ident.split('>')[0]}>): set repo git user.email (e.g. users.noreply.github.com)`
+        );
+      }
+    } catch {
+      // ignore if git ident unavailable
+    }
+  }
+
   const statusRaw = execFileSync('git', ['-C', root, 'status', '--porcelain', '-uall'], {
     encoding: 'utf8',
   });
@@ -267,7 +319,7 @@ export function runPushPreflight(repoDir = process.cwd(), { checkPrivacy = false
       '-----BEGIN ' + '(?:RSA |EC |OPENSSH )?PRIVATE KEY-----',
     ].join('|')
   );
-  const piiRe = new RegExp(['/' + 'Users/[A-Za-z0-9_-]+', '192' + '\\.168\\.\\d+\\.\\d+'].join('|'));
+  const piiRe = buildPiiRegex();
 
   for (const { code, file } of changedFiles) {
     if (code.includes('D')) continue;
@@ -458,10 +510,231 @@ export function manageImpossible(
   };
 }
 
+function extractTokens(str) {
+  const s = String(str || '').toLowerCase();
+  const tokens = new Set();
+  for (const m of s.matchAll(/[a-z0-9_-]{3,}/g)) tokens.add(m[0]);
+  const cjk = (s.match(/[\u4e00-\u9fa5]+/g) || []).join('');
+  for (let i = 0; i < cjk.length - 1; i++) {
+    tokens.add(cjk.slice(i, i + 2));
+  }
+  return tokens;
+}
+
+export function runEvolve(
+  targetDir = DEFAULT_SKILL_DIR,
+  action = 'status',
+  { candidate = '', kind = 'add', mechanism = 'test', summary = '', evidence = '' } = {}
+) {
+  const root = path.resolve(targetDir);
+  const ledgerPath = path.join(root, 'EVOLUTION.tsv');
+  const validMechs = new Set(['architecture', 'type', 'lint', 'test', 'script', 'prose']);
+
+  if (action === 'check') {
+    const text = String(candidate || '').trim();
+    const issues = [];
+    const warnings = [];
+    if (!text) {
+      return { ok: false, issues: ['Candidate rule text is required for evolve check'] };
+    }
+    const lineCount = text.split(/\r?\n/).length;
+    if (lineCount > 2 || text.length > 240) {
+      issues.push(
+        `Gate 3 (Compression): Rule is ${lineCount} lines / ${text.length} chars — compress irreducible judgment to <=2 lines (<=240 chars)`
+      );
+    }
+
+    const codeSmellRe =
+      /indent|semicolon|import\s+order|unused\s+var|formatting|eslint|prettier|缩进|分号|引号格式|环境变量继承|端口冲突|必填字段校验/i;
+    const codeEnforceableHint = codeSmellRe.test(text);
+    if (codeEnforceableHint) {
+      warnings.push(
+        'Gate 2 (Hardening): Looks mechanically enforceable — encode as architecture/type/lint/test instead of prose'
+      );
+    }
+
+    const candTokens = extractTokens(text);
+    const duplicateHits = [];
+    if (candTokens.size >= 3 && fs.existsSync(root)) {
+      for (const file of walkFiles(root, (_, n) => n.endsWith('.md'))) {
+        if (path.basename(file) === 'README.md') continue;
+        const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+        lines.forEach((ln, idx) => {
+          const lineTokens = extractTokens(ln);
+          if (lineTokens.size < 3) return;
+          let shared = 0;
+          for (const t of candTokens) if (lineTokens.has(t)) shared++;
+          const ratio = shared / Math.min(candTokens.size, lineTokens.size);
+          if (shared >= 4 && ratio >= 0.5) {
+            duplicateHits.push({
+              file: path.relative(root, file),
+              line: idx + 1,
+              overlap: Number(ratio.toFixed(2)),
+              preview: ln.trim().slice(0, 80),
+            });
+          }
+        });
+      }
+    }
+
+    if (duplicateHits.length > 0) {
+      if (kind === 'correct') {
+        issues.push(
+          `Gate 1 (Repeat-Offense Escalation): Existing prose rule found in ${duplicateHits[0].file}:${duplicateHits[0].line} — prose failed! Escalate to architecture/type/lint/test and DELETE the soft prose rule`
+        );
+      } else {
+        issues.push(
+          `Gate 1 (Anti-Duplicate): Overlaps existing rule in ${duplicateHits[0].file}:${duplicateHits[0].line}`
+        );
+      }
+    }
+
+    let routerHeadroom = null;
+    const skillFile = path.join(root, 'SKILL.md');
+    if (fs.existsSync(skillFile)) {
+      const skillLines = fs.readFileSync(skillFile, 'utf8').split(/\r?\n/).length;
+      routerHeadroom = 65 - skillLines;
+      if (routerHeadroom <= 2) {
+        warnings.push(`SKILL.md has only ${routerHeadroom} lines of headroom — place rule in references/*.md or prune first`);
+      }
+    }
+
+    return {
+      ok: issues.length === 0,
+      kind,
+      codeEnforceableHint,
+      routerHeadroom,
+      duplicateHits: duplicateHits.slice(0, 3),
+      warnings,
+      issues,
+    };
+  }
+
+  if (action === 'log') {
+    const cleanSummary = String(summary || candidate || '').replace(/[\t\r\n]+/g, ' ').trim();
+    const cleanEvidence = String(evidence || 'manual').replace(/[\t\r\n]+/g, ' ').trim();
+    const cleanKind = ['add', 'correct', 'prune'].includes(kind) ? kind : 'add';
+    const cleanMech = validMechs.has(mechanism) ? mechanism : 'prose';
+    if (!cleanSummary) {
+      return { ok: false, issues: ['Summary is required for evolve log'] };
+    }
+    fs.mkdirSync(root, { recursive: true });
+    if (!fs.existsSync(ledgerPath)) {
+      fs.writeFileSync(ledgerPath, 'ts\tkind\tmechanism\tsummary\tevidence\n', 'utf8');
+    }
+    fs.appendFileSync(
+      ledgerPath,
+      `${new Date().toISOString()}\t${cleanKind}\t${cleanMech}\t${cleanSummary}\t${cleanEvidence}\n`,
+      'utf8'
+    );
+  }
+
+  if (!fs.existsSync(ledgerPath)) {
+    return {
+      ok: true,
+      exists: false,
+      ledgerPath,
+      totalEntries: 0,
+      hardenedCount: 0,
+      proseCount: 0,
+      hardeningRatioPct: 100,
+      proseBloatAlert: false,
+    };
+  }
+
+  const rows = fs
+    .readFileSync(ledgerPath, 'utf8')
+    .trimEnd()
+    .split(/\r?\n/)
+    .slice(1)
+    .filter(Boolean)
+    .map((line) => {
+      const [ts, k, mech, sum, ev] = line.split('\t');
+      return { ts, kind: k, mechanism: mech, summary: sum, evidence: ev };
+    });
+  const proseCount = rows.filter((r) => r.mechanism === 'prose' && r.kind !== 'prune').length;
+  const hardenedCount = rows.length - proseCount;
+  const hardeningRatioPct = rows.length
+    ? Number(((hardenedCount / rows.length) * 100).toFixed(1))
+    : 100;
+
+  return {
+    ok: true,
+    exists: true,
+    ledgerPath,
+    totalEntries: rows.length,
+    hardenedCount,
+    proseCount,
+    hardeningRatioPct,
+    proseBloatAlert: rows.length >= 3 && hardeningRatioPct < 60,
+    recent: rows.slice(-5),
+  };
+}
+
+export function manageWorktree(repoDir = process.cwd(), action = 'list', { slug = '' } = {}) {
+  const root = fs.realpathSync(path.resolve(repoDir));
+  const repoBase = path.basename(root).replace(/[^A-Za-z0-9._-]+/g, '') || 'repo';
+  const rawSlug = String(slug || `m3-${Date.now().toString(36)}`);
+  const asciiSlug = rawSlug
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const cleanSlug =
+    asciiSlug || `wt-${Buffer.from(rawSlug, 'utf8').toString('hex').slice(0, 10)}`;
+  const branch = `dt/${cleanSlug}`;
+  const wtBaseDir = path.join(os.tmpdir(), 'dt-worktrees');
+  const wtPath = path.join(wtBaseDir, `${repoBase}-${cleanSlug}`);
+
+  if (action === 'create') {
+    fs.mkdirSync(wtBaseDir, { recursive: true });
+    gitOut(root, ['worktree', 'add', '-b', branch, wtPath, 'HEAD']);
+    return { ok: true, action: 'create', root, worktreePath: fs.realpathSync(wtPath), branch };
+  }
+
+  if (action === 'remove') {
+    if (!slug) return { ok: false, issues: ['Slug is required for worktree remove'] };
+    if (fs.existsSync(wtPath)) {
+      const realTarget = fs.realpathSync(wtPath);
+      if (realTarget === root) {
+        return { ok: false, issues: ['Refusing to remove main repository working tree'] };
+      }
+      gitOut(root, ['worktree', 'remove', '--force', realTarget]);
+    }
+    try {
+      gitOut(root, ['branch', '-D', branch]);
+    } catch {
+      // branch may already be merged or deleted
+    }
+    return { ok: true, action: 'remove', removedPath: wtPath, branch };
+  }
+
+  const raw = gitOut(root, ['worktree', 'list', '--porcelain']);
+  const worktrees = [];
+  let cur = {};
+  for (const ln of raw.split(/\r?\n/)) {
+    if (!ln.trim()) {
+      if (cur.worktree) worktrees.push(cur);
+      cur = {};
+      continue;
+    }
+    const [k, ...rest] = ln.split(' ');
+    cur[k] = rest.join(' ');
+  }
+  if (cur.worktree) worktrees.push(cur);
+
+  return {
+    ok: true,
+    root,
+    dtWorktrees: worktrees.filter((w) => (w.branch || '').includes('refs/heads/dt/')),
+    totalWorktrees: worktrees.length,
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
-  const flags = new Set(process.argv.slice(3).filter((a) => a.startsWith('--')));
-  const daysFlag = process.argv.slice(3).find((a) => a.startsWith('--days='));
-  const pos = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+  const rawArgs = process.argv.slice(2);
+  const flags = new Set(rawArgs.filter((a) => a.startsWith('--')));
+  const daysFlag = rawArgs.find((a) => a.startsWith('--days='));
+  const pos = rawArgs.filter((a) => !a.startsWith('--'));
   const [cmd = 'doctor', arg1, arg2, arg3, arg4, arg5] = pos;
   const checkPrivacy = flags.has('--public');
   const dryRun = flags.has('--dry-run');
@@ -513,19 +786,87 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     const res = runPulse(arg1 || process.cwd(), { days });
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === 'impossible') {
-    const sub = ['list', 'add', 'resolve'].includes(arg2) ? arg2 : 'list';
-    const target = arg1 || process.cwd();
+    const impSubs = new Set(['list', 'add', 'resolve']);
+    let target = process.cwd();
+    let sub = 'list';
+    let tArg = arg3;
+    let cArg = arg4;
+    let pArg = arg5;
+    if (!arg1) {
+      sub = 'list';
+    } else if (impSubs.has(arg1)) {
+      sub = arg1;
+      tArg = arg2;
+      cArg = arg3;
+      pArg = arg4;
+    } else if (!arg2 || impSubs.has(arg2)) {
+      target = arg1;
+      sub = arg2 || 'list';
+    } else {
+      console.error('Usage: dt.mjs impossible [repo] <list|add|resolve> [task] [failedCheck] [prompt]');
+      process.exit(2);
+    }
     const res = manageImpossible(target, sub, {
-      task: arg3,
-      failedCheck: arg4,
-      prompt: arg5,
-      query: arg3,
+      task: tArg,
+      failedCheck: cArg,
+      prompt: pArg,
+      query: tArg,
     });
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'evolve') {
+    const evoSubs = new Set(['check', 'log', 'status']);
+    let target = DEFAULT_SKILL_DIR;
+    let sub = 'status';
+    let cArg = arg3;
+    let eArg = arg4;
+    if (!arg1) {
+      sub = 'status';
+    } else if (evoSubs.has(arg1)) {
+      sub = arg1;
+      cArg = arg2;
+      eArg = arg3;
+    } else if (!arg2 || evoSubs.has(arg2)) {
+      target = arg1;
+      sub = arg2 || 'status';
+    } else {
+      console.error('Usage: dt.mjs evolve [dir] <check|log|status> [rule/summary] [evidence] [--kind=add|correct|prune] [--mech=...]');
+      process.exit(2);
+    }
+    const kindFlag = [...flags].find((f) => f.startsWith('--kind='));
+    const mechFlag = [...flags].find((f) => f.startsWith('--mech='));
+    const res = runEvolve(target, sub, {
+      candidate: cArg,
+      summary: cArg,
+      evidence: eArg,
+      kind: kindFlag ? kindFlag.split('=')[1] : 'add',
+      mechanism: mechFlag ? mechFlag.split('=')[1] : 'test',
+    });
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'worktree') {
+    const wtSubs = new Set(['create', 'list', 'remove']);
+    let target = process.cwd();
+    let sub = 'list';
+    let slugArg = arg3;
+    if (!arg1) {
+      sub = 'list';
+    } else if (wtSubs.has(arg1)) {
+      sub = arg1;
+      slugArg = arg2;
+    } else if (!arg2 || wtSubs.has(arg2)) {
+      target = arg1;
+      sub = arg2 || 'list';
+    } else {
+      console.error('Usage: dt.mjs worktree [repo] <create|list|remove> [slug]');
+      process.exit(2);
+    }
+    const res = manageWorktree(target, sub, { slug: slugArg });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
   } else {
     console.error(
-      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible`
+      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree`
     );
     process.exit(2);
   }
