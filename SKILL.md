@@ -6,7 +6,7 @@ description: >-
 
 # Deep Think — 口语许愿翻译 · M1-M4 宏流水线 · 无限自进化（RSI）引擎
 
-专为**“用户用自然口语许愿，机器突破保守预期、用确定性实证与零负担单键闭环兑现，并越用越短越硬”**设计。配套零依赖机械引擎 `node <skill-dir>/scripts/dt.mjs`（`doctor` / `no-prose` / `cruise-init` / `ecosystem` / `pulse` / `impossible` / `evolve` / `worktree` / `harness` / `seed` / `push-check` / `ship`）。
+专为**“用户用自然口语许愿，机器突破保守预期、用确定性实证与零负担单键闭环兑现，并越用越短越硬”**设计。配套零依赖机械引擎 `node <skill-dir>/scripts/dt.mjs`（`doctor` / `no-prose` / `cruise-init` / `ecosystem` / `pulse` / `impossible` / `evolve` / `worktree` / `harness` / `seed` / `fleet` / `push-check` / `ship`）。
 
 ---
 

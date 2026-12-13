@@ -14,6 +14,7 @@
  *  10. worktree [repo] <action>     M3 isolated git worktree sandbox (create / list / remove)
  *  11. harness [repo]               7-layer determinism ladder audit + anti-meta-factory slop alert
  *  12. seed [repo] <action> [...]   Deterministic crash replay-seed corpus (list / add / lock)
+ *  13. fleet [registry-json]        Batch 7-layer harness + seed audit across all registered local projects
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -243,6 +244,7 @@ export function inspectEcosystem(customPath) {
             port: a.port || null,
             category: a.category || '',
             kind: a.kind || 'web',
+            projectPath: a.projectPath || a.cwd || a.path || null,
           })),
         };
       } catch {
@@ -1107,6 +1109,135 @@ export function manageSeeds(
   };
 }
 
+export function runFleetHarness(customRegistryPath, { days = 30 } = {}) {
+  const eco = inspectEcosystem(customRegistryPath);
+  if (!eco.found) {
+    return {
+      ok: false,
+      issues: ['No Deck registry.json found; pass a registry path or run inside a registered workspace'],
+      projects: [],
+    };
+  }
+
+  const byRealPath = new Map();
+  const deckRoot = path.resolve(path.dirname(eco.source), '..');
+  if (fs.existsSync(deckRoot) && fs.statSync(deckRoot).isDirectory()) {
+    const realDeck = fs.realpathSync(deckRoot);
+    byRealPath.set(realDeck, {
+      id: 'atelier-deck',
+      name: '引力坞 · Atelier Deck',
+      category: '总控底座',
+      port: 4300,
+      root: realDeck,
+      members: ['引力坞 · Atelier Deck'],
+    });
+  }
+
+  for (const app of eco.apps) {
+    if (!app.projectPath) continue;
+    const resolved = path.resolve(app.projectPath);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) continue;
+    const real = fs.realpathSync(resolved);
+    if (byRealPath.has(real)) {
+      const entry = byRealPath.get(real);
+      if (!entry.members.includes(app.name)) entry.members.push(app.name);
+    } else {
+      byRealPath.set(real, {
+        id: app.id,
+        name: app.name,
+        category: app.category || '',
+        port: app.port || null,
+        root: real,
+        members: [app.name],
+      });
+    }
+  }
+
+  const projects = [];
+  for (const item of byRealPath.values()) {
+    const harness = runHarnessAudit(item.root);
+    const seedInfo = manageSeeds(item.root, 'list');
+    const pulse = runPulse(item.root, { days });
+    const failingSeeds = seedInfo.failingCount || 0;
+    const corruptSeeds = (seedInfo.corruptFiles || []).length;
+    const lockedSeeds = seedInfo.lockedCount || 0;
+    const urgentAlert =
+      failingSeeds > 0 ||
+      corruptSeeds > 0 ||
+      Boolean(harness.metaFactorySlopAlert) ||
+      Boolean(pulse.slopAlert);
+
+    const priorityTier =
+      failingSeeds > 0 || corruptSeeds > 0 || harness.metaFactorySlopAlert || pulse.slopAlert
+        ? 'P0'
+        : (harness.determinismScore ?? 0) < 50
+          ? 'P1'
+          : (harness.determinismScore ?? 0) < 80
+            ? 'P2'
+            : 'P3';
+
+    projects.push({
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      port: item.port,
+      root: item.root,
+      members: item.members,
+      priorityTier,
+      urgentAlert,
+      determinismScore: harness.determinismScore ?? 0,
+      coreHardCovered: harness.coreHardCovered ?? 0,
+      metaFactorySlopAlert: Boolean(harness.metaFactorySlopAlert),
+      revertRatePct: pulse.revertRatePct ?? 0,
+      revertSlopAlert: Boolean(pulse.slopAlert),
+      expiredSunsets: (pulse.expiredSunsets || []).length,
+      seeds: {
+        locked: lockedSeeds,
+        failing: failingSeeds,
+        corrupt: corruptSeeds,
+      },
+      layers: {
+        L1: Boolean(harness.layers?.L1_codebaseShape?.covered),
+        L2: Boolean(harness.layers?.L2_staticAnalysis?.covered),
+        L3: Boolean(harness.layers?.L3_testingGradient?.covered),
+        L4: Boolean(harness.layers?.L4_formalMethods?.covered),
+        L5: Boolean(harness.layers?.L5_runtimeAndSeeds?.covered),
+        L6: Boolean(harness.layers?.L6_feedbackLoop?.covered),
+        L7_bytes: harness.layers?.L7_agentProse?.bytes ?? 0,
+      },
+      topGap: (harness.nextHighestLeverage || [])[0] || 'All core deterministic layers covered',
+      nextHighestLeverage: harness.nextHighestLeverage || [],
+    });
+  }
+
+  const tierRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
+  projects.sort((a, b) => {
+    if (tierRank[a.priorityTier] !== tierRank[b.priorityTier]) {
+      return tierRank[a.priorityTier] - tierRank[b.priorityTier];
+    }
+    if (a.seeds.failing + a.seeds.corrupt !== b.seeds.failing + b.seeds.corrupt) {
+      return b.seeds.failing + b.seeds.corrupt - (a.seeds.failing + a.seeds.corrupt);
+    }
+    if (a.determinismScore !== b.determinismScore) {
+      return a.determinismScore - b.determinismScore;
+    }
+    return a.name.localeCompare(b.name);
+  });
+
+  return {
+    ok: true,
+    source: eco.source,
+    auditedCount: projects.length,
+    urgentCount: projects.filter((p) => p.urgentAlert).length,
+    totalLockedSeeds: projects.reduce((s, p) => s + p.seeds.locked, 0),
+    totalFailingSeeds: projects.reduce((s, p) => s + p.seeds.failing + p.seeds.corrupt, 0),
+    avgScore: projects.length
+      ? Number((projects.reduce((s, p) => s + p.determinismScore, 0) / projects.length).toFixed(1))
+      : 0,
+    projects,
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const rawArgs = process.argv.slice(2);
   const flags = new Set(rawArgs.filter((a) => a.startsWith('--')));
@@ -1274,9 +1405,33 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'fleet') {
+    const days = daysFlag ? Number(daysFlag.split('=')[1]) || 30 : 30;
+    const res = runFleetHarness(arg1, { days });
+    if (flags.has('--summary') && res.ok) {
+      console.log(
+        `# Fleet 7-Layer Harness (${res.auditedCount} projects | avg=${res.avgScore} | urgent=${res.urgentCount} | seeds=${res.totalLockedSeeds} locked / ${res.totalFailingSeeds} failing)`
+      );
+      for (const p of res.projects) {
+        const lStr = ['L1', 'L2', 'L3', 'L5', 'L6'].map((k) => (p.layers[k] ? k : '--')).join(' ');
+        const alerts = [
+          p.seeds.failing > 0 ? `FAIL_SEEDS:${p.seeds.failing}` : '',
+          p.metaFactorySlopAlert ? 'META_SLOP' : '',
+          p.revertSlopAlert ? `REVERT:${p.revertRatePct}%` : '',
+        ]
+          .filter(Boolean)
+          .join(',');
+        console.log(
+          `[${p.priorityTier}] ${String(p.determinismScore).padStart(3)}/100 | ${lStr} | seeds:${p.seeds.locked}L/${p.seeds.failing}F | ${p.name}${alerts ? ` [${alerts}]` : ''} -> ${p.topGap}`
+        );
+      }
+    } else {
+      console.log(JSON.stringify(res, null, 2));
+    }
+    process.exit(res.ok ? 0 : 1);
   } else {
     console.error(
-      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed`
+      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet`
     );
     process.exit(2);
   }

@@ -8,7 +8,7 @@
 
 ### 1. 先界定审计范围与机械盘点
 - 优先采用用户指定的目录、模块或时间窗口；未指定时锁定核心业务目录与高变更热点模块（连读 >5 个大文件或查长 `git log` 下放 `research` 子代理）。
-- 先运行 `node <skill-dir>/scripts/dt.mjs pulse <repo-dir>` 机械扫描近 30 天**回滚率（`Revert rate` 垃圾探测仪）**与**已过 `@sunset` 终止日的僵尸实验**，再跑 `node <skill-dir>/scripts/dt.mjs harness <repo-dir>` 测出项目在 **7 层确定性工程栈（L1–L7）** 的真实得分并排查**伪软件工厂警报（`metaFactorySlopAlert`）**；涉及规则膨胀时同步跑 `dt.mjs no-prose <repo-dir>`。
+- 先运行 `node <skill-dir>/scripts/dt.mjs pulse <repo-dir>` 机械扫描近 30 天**回滚率（`Revert rate` 垃圾探测仪）**与**已过 `@sunset` 终止日的僵尸实验**，再跑 `node <skill-dir>/scripts/dt.mjs harness <repo-dir>` 测出项目在 **7 层确定性工程栈（L1–L7）** 的真实得分并排查**伪软件工厂警报（`metaFactorySlopAlert`）**（多项目总览可一键跑 `dt.mjs fleet --summary` 按 P0–P3 排布全书桌补短板优先级）；涉及规则膨胀时同步跑 `dt.mjs no-prose <repo-dir>`。
 
 ### 2. 按诉求聚焦五大审计维度（可单选或组合）
 

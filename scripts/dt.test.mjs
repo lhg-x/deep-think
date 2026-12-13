@@ -18,6 +18,7 @@ import {
   manageWorktree,
   runHarnessAudit,
   manageSeeds,
+  runFleetHarness,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -496,5 +497,62 @@ test('runDoctor --public scans .yml/.yaml files for PII leaks', () => {
     assert.ok(res.issues.some((x) => x.includes('ci.yml')));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runFleetHarness audits multiple registered projects and ranks urgent failing seeds / slop first', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-fleet-'));
+  try {
+    const deckDir = path.join(root, 'deck');
+    const slopProj = path.join(root, 'slop-proj');
+    const seedFailProj = path.join(root, 'seed-fail-proj');
+    const healthyProj = path.join(root, 'healthy-proj');
+    fs.mkdirSync(path.join(deckDir, 'data'), { recursive: true });
+    fs.mkdirSync(slopProj, { recursive: true });
+    fs.mkdirSync(seedFailProj, { recursive: true });
+    fs.mkdirSync(path.join(healthyProj, '.github', 'workflows'), { recursive: true });
+
+    // 1. Slop project (meta-factory prose slop -> P0)
+    fs.writeFileSync(path.join(slopProj, 'AGENTS.md'), 'Write good code.\n'.repeat(300));
+    // 2. Failing seed project (P0, higher failing count than slop)
+    fs.writeFileSync(path.join(seedFailProj, 'tsconfig.json'), '{"compilerOptions":{"strict":true}}');
+    manageSeeds(seedFailProj, 'add', {
+      name: 'epipe-spin',
+      invariant: 'no EPIPE spin loop',
+      payload: '{}',
+    });
+    // 3. Healthy project (P3)
+    fs.writeFileSync(path.join(healthyProj, 'tsconfig.json'), '{"compilerOptions":{"strict":true}}');
+    fs.writeFileSync(path.join(healthyProj, 'biome.json'), '{}');
+    fs.writeFileSync(path.join(healthyProj, 'a.test.ts'), 'import fc from "fast-check";\nfc.assert(() => true);\n');
+    fs.writeFileSync(path.join(healthyProj, '.github', 'workflows', 'ci.yml'), 'name: ci\n');
+    manageSeeds(healthyProj, 'add', { name: 'ok-seed', invariant: 'inv' });
+    manageSeeds(healthyProj, 'lock', { name: 'ok-seed', testRef: 'a.test.ts' });
+
+    const regPath = path.join(deckDir, 'data', 'registry.json');
+    fs.writeFileSync(
+      regPath,
+      JSON.stringify({
+        apps: [
+          { id: 'healthy', name: 'Healthy App', projectPath: healthyProj },
+          { id: 'slop', name: 'Slop App', projectPath: slopProj },
+          { id: 'seed-fail', name: 'Seed Fail App', projectPath: seedFailProj },
+          { id: 'dup-healthy', name: 'Healthy Secondary Port', projectPath: healthyProj },
+        ],
+      })
+    );
+
+    const fleet = runFleetHarness(regPath);
+    assert.equal(fleet.ok, true);
+    // Deduped: deck + slop + seed-fail + healthy = 4 unique repos
+    assert.equal(fleet.auditedCount, 4);
+    assert.equal(fleet.projects[0].id, 'seed-fail');
+    assert.equal(fleet.projects[0].priorityTier, 'P0');
+    assert.equal(fleet.projects[1].id, 'slop');
+    assert.equal(fleet.projects[1].metaFactorySlopAlert, true);
+    assert.equal(fleet.projects[fleet.projects.length - 1].id, 'healthy');
+    assert.equal(fleet.projects[fleet.projects.length - 1].priorityTier, 'P3');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
