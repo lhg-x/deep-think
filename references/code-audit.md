@@ -8,7 +8,7 @@
 
 ### 1. 先界定审计范围与机械盘点
 - 优先采用用户指定的目录、模块或时间窗口；未指定时锁定核心业务目录与高变更热点模块（连读 >5 个大文件或查长 `git log` 下放 `research` 子代理）。
-- 先运行 `node <skill-dir>/scripts/dt.mjs pulse <repo-dir>` 机械扫描近 30 天**回滚率（`Revert rate` 垃圾探测仪）**与**已过 `@sunset` 默认终止日却未拆除的僵尸实验功能**；涉及规则/文档膨胀体检时同步跑 `node <skill-dir>/scripts/dt.mjs no-prose <repo-dir>` 盘点 Token 占用与自动门禁。
+- 先运行 `node <skill-dir>/scripts/dt.mjs pulse <repo-dir>` 机械扫描近 30 天**回滚率（`Revert rate` 垃圾探测仪）**与**已过 `@sunset` 终止日的僵尸实验**，再跑 `node <skill-dir>/scripts/dt.mjs harness <repo-dir>` 测出项目在 **7 层确定性工程栈（L1–L7）** 的真实得分并排查**伪软件工厂警报（`metaFactorySlopAlert`）**；涉及规则膨胀时同步跑 `dt.mjs no-prose <repo-dir>`。
 
 ### 2. 按诉求聚焦五大审计维度（可单选或组合）
 
@@ -26,8 +26,8 @@
   - **先减后加与到期必砍（`Subtract Before You Add` & `Sunset Enforcement`）**：施加“不破核心功能删掉 30%~50% 代码”的高压目标，重点铲除：**已过 `@sunset` 终止日未达留存门槛的“学习态”僵尸实验功能**、永不触发的死分支/废弃开关、只有单一调用方的薄透传层、互相打架的创可贴补丁、散落的重复数据源；
   - **去废话注释与去 AI 味（`No-Comments` & `Unslop`）**：删净复述代码表面意思的注释与掩盖 Hack 的借口注释（仅保留外部协议或反直觉约束说明），清理文档套话。
 
-- **维度 E — `/no-prose` 规则文档负债审计与 `samwise` 除草（`Nuance Leads to Slop`）**
-  - *核心认知：冗长失修的自然语言规则往往是拉低模型表现的负资产；模糊的自由度必然催生垃圾代码（Nuance leads to slop）。*
+- **维度 E — `/no-prose` 规则文档负债审计与反“伪软件工厂”（`Anti-Meta-Factory Slop`）**
+  - *核心认知：冗长失修的自然语言规则是负资产；花 90% 精力维护“元工厂 YAML / 规范校验 Agent / 99% 严谨度大屏”却不修真产品 Bug 是最典型的伪软件工厂陷阱。一旦 `dt.mjs harness` 触发 `metaFactorySlopAlert: true`（规则文字厚重但 L1–L6 硬护栏薄弱），立刻停写规则先补硬检查！*
   - 逐条过筛 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `skills` 中的每句规则，按三桶分类处置：
     1. **复述代码 / 类型 / 目录现状的废话** → **当场删除**（代码本身就是唯一事实源）；
     2. **可机械强制执行的约束** → **转化为高层受限 API、强类型、Linter、单测或脚本门禁**（验证真违规必报错后，**删掉原文字提醒**）；

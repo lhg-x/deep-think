@@ -1,0 +1,25 @@
+name: Deep Think CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Static syntax check (L2)
+        run: |
+          node --check scripts/dt.mjs
+          node --check scripts/dt.test.mjs
+      - name: Skill doctor & privacy gate (L2)
+        run: node scripts/dt.mjs doctor . --public
+      - name: Behavioral & property test suite (L3)
+        run: node --test scripts/dt.test.mjs
+      - name: 7-layer determinism harness audit (L1-L7)
+        run: node scripts/dt.mjs harness .

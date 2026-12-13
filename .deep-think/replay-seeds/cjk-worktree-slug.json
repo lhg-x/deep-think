@@ -1,0 +1,13 @@
+{
+  "id": "cjk-worktree-slug",
+  "name": "cjk-worktree-slug",
+  "invariant": "Pure-CJK worktree slugs must encode deterministically and never produce empty git branch dt/",
+  "payload": {
+    "cmd": "worktree create",
+    "slug": "方案一"
+  },
+  "status": "locked",
+  "lockedTest": "scripts/dt.test.mjs#manageWorktree",
+  "createdAt": "2026-12-13T18:37:21.615Z",
+  "lockedAt": "2026-12-13T18:37:21.646Z"
+}

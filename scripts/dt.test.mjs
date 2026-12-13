@@ -16,6 +16,8 @@ import {
   manageImpossible,
   runEvolve,
   manageWorktree,
+  runHarnessAudit,
+  manageSeeds,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -290,12 +292,15 @@ test('manageWorktree creates, lists, and cleanly removes isolated M3 git worktre
     assert.equal(removed.ok, true);
     assert.equal(fs.existsSync(created.worktreePath), false);
 
-    // Pure CJK slug must encode cleanly without git invalid branch crash
-    const cjkWt = manageWorktree(tmp, 'create', { slug: '方案一' });
-    assert.equal(cjkWt.ok, true);
-    assert.match(cjkWt.branch, /^dt\/wt-[0-9a-f]+$/);
-    const cjkRemoved = manageWorktree(tmp, 'remove', { slug: '方案一' });
-    assert.equal(cjkRemoved.ok, true);
+    // Pure CJK slugs with identical 2-char prefix must NEVER collide when created concurrently
+    const cjkWt1 = manageWorktree(tmp, 'create', { slug: '方案一' });
+    const cjkWt2 = manageWorktree(tmp, 'create', { slug: '方案二' });
+    assert.equal(cjkWt1.ok, true);
+    assert.equal(cjkWt2.ok, true);
+    assert.notEqual(cjkWt1.branch, cjkWt2.branch);
+    assert.match(cjkWt1.branch, /^dt\/wt-[0-9a-f]{10}$/);
+    assert.equal(manageWorktree(tmp, 'remove', { slug: '方案一' }).ok, true);
+    assert.equal(manageWorktree(tmp, 'remove', { slug: '方案二' }).ok, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -344,6 +349,151 @@ test('CLI supports omitted optional [dir]/[repo] in evolve/worktree/impossible a
       cwd: tmp,
       stdio: 'pipe',
     });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runHarnessAudit scores 7-layer determinism stack and flags meta-factory prose slop', () => {
+  const slopRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-harness-slop-'));
+  const hardRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-harness-hard-'));
+  try {
+    // 1. Slop repo: >5KB of prose rules, zero L1-L6 hard guardrails -> triggers Meta-Factory Slop Alert
+    fs.writeFileSync(path.join(slopRepo, 'AGENTS.md'), 'Always write clean bug-free code!\n'.repeat(200));
+    const slopRes = runHarnessAudit(slopRepo);
+    assert.equal(slopRes.ok, true);
+    assert.equal(slopRes.metaFactorySlopAlert, true);
+    assert.equal(slopRes.determinismScore, 0);
+
+    // 2. Hard repo: strict TS (L1) + biome (L2) + property test (L3) + replay seed (L5) + real CI yaml (L6)
+    fs.writeFileSync(path.join(hardRepo, 'tsconfig.json'), '{"compilerOptions":{"strict":true}}');
+    fs.writeFileSync(path.join(hardRepo, 'biome.json'), '{}');
+    fs.writeFileSync(
+      path.join(hardRepo, 'app.test.ts'),
+      'import fc from "fast-check";\nfc.assert(() => true);\n// execFileSync\n'
+    );
+    fs.mkdirSync(path.join(hardRepo, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(
+      path.join(hardRepo, '.github', 'workflows', 'ci.yml'),
+      'name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n'
+    );
+    manageSeeds(hardRepo, 'add', {
+      name: 'dup-loot-race',
+      invariant: 'no duplicate extraction on concurrent click',
+      payload: '{"clicks":2}',
+    });
+    const hardRes = runHarnessAudit(hardRepo);
+    assert.equal(hardRes.ok, true);
+    assert.equal(hardRes.metaFactorySlopAlert, false);
+    assert.ok(hardRes.determinismScore >= 85, `Expected >=85 score, got ${hardRes.determinismScore}`);
+    assert.equal(hardRes.layers.L1_codebaseShape.covered, true);
+    assert.equal(hardRes.layers.L2_staticAnalysis.covered, true);
+    assert.equal(hardRes.layers.L3_testingGradient.covered, true);
+    assert.equal(hardRes.layers.L5_runtimeAndSeeds.covered, true);
+    assert.equal(hardRes.layers.L6_feedbackLoop.covered, true);
+
+    // 3. Passing a file path instead of directory must fail cleanly (no ENOTDIR crash)
+    const fileTarget = runHarnessAudit(path.join(hardRepo, 'biome.json'));
+    assert.equal(fileTarget.ok, false);
+  } finally {
+    fs.rmSync(slopRepo, { recursive: true, force: true });
+    fs.rmSync(hardRepo, { recursive: true, force: true });
+  }
+});
+
+test('manageSeeds enforces real test file proof before locking crash replay seeds (incl. CJK & CLI omitted repo)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-seed-repo-'));
+  const dtBin = path.join(__dirname, 'dt.mjs');
+  try {
+    // 1. Add pure-CJK crash replay seed via CLI with omitted [repo]
+    const added = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [dtBin, 'seed', 'add', '并发双扣崩溃', '同一笔额度绝不双扣', '{"seed":42,"concurrency":8}'],
+        { cwd: tmp, encoding: 'utf8' }
+      )
+    );
+    assert.equal(added.ok, true);
+    assert.equal(added.seed.status, 'failing');
+    assert.match(added.seed.id, /^seed-[0-9a-f]+$/);
+    assert.equal(added.seed.payload.seed, 42);
+
+    // 2. Attempting to lock with non-existent file, directory, or path traversal outside repo MUST fail closed
+    for (const badRef of ['tests/nonexistent.test.mjs', '.', '/etc/hosts', '../../../../etc/passwd']) {
+      const badLock = manageSeeds(tmp, 'lock', { name: added.seed.id, testRef: badRef });
+      assert.equal(badLock.ok, false, `Expected lock rejection for ${badRef}`);
+    }
+
+    // 3. Same-prefix CJK names and mixed CJK/ASCII names must never collide
+    const added2 = manageSeeds(tmp, 'add', {
+      name: '并发死锁崩溃',
+      invariant: 'no deadlock on retry',
+      payload: '{}',
+    });
+    const mixed1 = manageSeeds(tmp, 'add', { name: '订单v1', invariant: 'inv1' });
+    const mixed2 = manageSeeds(tmp, 'add', { name: '支付v1', invariant: 'inv2' });
+    assert.equal(added2.ok, true);
+    assert.notEqual(added.seed.id, added2.seed.id);
+    assert.notEqual(mixed1.seed.id, mixed2.seed.id);
+
+    // 4. Writing real test file inside repo and locking succeeds, and re-adding must NOT overwrite locked seed
+    fs.writeFileSync(path.join(tmp, 'quota.test.mjs'), 'export const locked = true;\n');
+    const realLock = manageSeeds(tmp, 'lock', {
+      name: '并发双扣崩溃',
+      testRef: 'quota.test.mjs#no-double-charge',
+    });
+    assert.equal(realLock.ok, true);
+    assert.equal(realLock.seed.status, 'locked');
+
+    const overwriteAttempt = manageSeeds(tmp, 'add', {
+      name: '并发双扣崩溃',
+      invariant: 'should fail to overwrite locked seed',
+    });
+    assert.equal(overwriteAttempt.ok, false);
+    assert.ok(overwriteAttempt.issues.some((x) => x.includes('locked')));
+
+    // 5. Corrupt seed JSON must not crash list or lock; typo subcommand must fail closed
+    fs.writeFileSync(path.join(tmp, '.deep-think', 'replay-seeds', 'corrupt.json'), '{broken');
+    const listed = manageSeeds(tmp, 'list');
+    assert.equal(listed.ok, false);
+    assert.equal(listed.corruptFiles.length, 1);
+    assert.equal(listed.lockedCount, 1);
+    assert.equal(listed.failingCount, 3);
+
+    assert.throws(() => {
+      execFileSync(process.execPath, [dtBin, 'seed', 'stats'], { cwd: tmp, stdio: 'pipe' });
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runDoctor --public scans .yml/.yaml files for PII leaks', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-doc-yml-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'references'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'SKILL.md'), '# ok\n');
+    for (const ref of [
+      'align.md',
+      'challenge.md',
+      'spike.md',
+      'red-team.md',
+      'code-audit.md',
+      'retro.md',
+      'ui-taste.md',
+      'cruise.md',
+      'principles.md',
+    ]) {
+      fs.writeFileSync(path.join(tmp, 'references', ref), '# ok\n');
+    }
+    fs.writeFileSync(
+      path.join(tmp, '.github', 'workflows', 'ci.yml'),
+      'env:\n  BAD: /' + 'Users/alice/secret\n'
+    );
+    const res = runDoctor(tmp, { checkPrivacy: true });
+    assert.equal(res.ok, false);
+    assert.ok(res.issues.some((x) => x.includes('ci.yml')));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

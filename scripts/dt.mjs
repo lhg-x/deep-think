@@ -12,7 +12,10 @@
  *   8. impossible [repo] [action]   Manage IMPOSSIBLE.md capability-boundary calibration ledger
  *   9. evolve [dir] <action> [...]  M4 Infinite RSI gate: 3-question anti-noise check & hardening ledger
  *  10. worktree [repo] <action>     M3 isolated git worktree sandbox (create / list / remove)
+ *  11. harness [repo]               7-layer determinism ladder audit + anti-meta-factory slop alert
+ *  12. seed [repo] <action> [...]   Deterministic crash replay-seed corpus (list / add / lock)
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,7 +112,9 @@ export function runDoctor(skillDir = DEFAULT_SKILL_DIR, { checkPrivacy = false }
   }
 
   if (checkPrivacy) {
-    const codeFiles = walkFiles(skillDir, (_, name) => /\.(mjs|cjs|js|ts|json|sh)$/i.test(name));
+    const codeFiles = walkFiles(skillDir, (_, name) =>
+      /\.(mjs|cjs|js|ts|json|sh|ya?ml)$/i.test(name)
+    );
     for (const file of codeFiles) {
       const hit = fs.readFileSync(file, 'utf8').match(buildPiiRegex('g'));
       if (hit) {
@@ -671,16 +676,34 @@ export function runEvolve(
   };
 }
 
+function makeSafeSlug(rawValue, fallbackPrefix = 'item') {
+  const raw = String(rawValue || '').trim();
+  const lowered = raw.toLowerCase();
+  const ascii = lowered.replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  const hash = crypto.createHash('sha256').update(raw || String(Date.now())).digest('hex').slice(0, 10);
+  if (ascii && ascii === lowered && /^[a-z0-9_-]+$/.test(ascii)) {
+    return ascii;
+  }
+  return ascii ? `${ascii}-${hash}` : `${fallbackPrefix}-${hash}`;
+}
+
+function readJsonObjectSafe(filePath) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ok: true, data: parsed };
+    }
+    return { ok: false, error: 'JSON root is not an object' };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export function manageWorktree(repoDir = process.cwd(), action = 'list', { slug = '' } = {}) {
   const root = fs.realpathSync(path.resolve(repoDir));
   const repoBase = path.basename(root).replace(/[^A-Za-z0-9._-]+/g, '') || 'repo';
   const rawSlug = String(slug || `m3-${Date.now().toString(36)}`);
-  const asciiSlug = rawSlug
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  const cleanSlug =
-    asciiSlug || `wt-${Buffer.from(rawSlug, 'utf8').toString('hex').slice(0, 10)}`;
+  const cleanSlug = makeSafeSlug(rawSlug, 'wt');
   const branch = `dt/${cleanSlug}`;
   const wtBaseDir = path.join(os.tmpdir(), 'dt-worktrees');
   const wtPath = path.join(wtBaseDir, `${repoBase}-${cleanSlug}`);
@@ -727,6 +750,360 @@ export function manageWorktree(repoDir = process.cwd(), action = 'list', { slug 
     root,
     dtWorktrees: worktrees.filter((w) => (w.branch || '').includes('refs/heads/dt/')),
     totalWorktrees: worktrees.length,
+  };
+}
+
+export function runHarnessAudit(repoDir = process.cwd()) {
+  const root = path.resolve(repoDir);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    return { ok: false, issues: [`Directory does not exist: ${root}`] };
+  }
+
+  const inv = runNoProseInventory(root);
+  const pkgPath = path.join(root, 'package.json');
+  let pkg = null;
+  if (fs.existsSync(pkgPath)) {
+    try {
+      pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    } catch {
+      pkg = null;
+    }
+  }
+
+  // L1: Codebase shape (strict types, refinement/schema contracts)
+  const l1Hits = [];
+  const tsPath = path.join(root, 'tsconfig.json');
+  if (fs.existsSync(tsPath)) {
+    const tsRaw = fs.readFileSync(tsPath, 'utf8');
+    l1Hits.push(/"strict"\s*:\s*true/.test(tsRaw) ? 'tsconfig(strict)' : 'tsconfig');
+  }
+  for (const m of ['Cargo.toml', 'go.mod', 'mypy.ini', 'pyrightconfig.json']) {
+    if (fs.existsSync(path.join(root, m))) l1Hits.push(m);
+  }
+  if (pkg && (pkg.dependencies?.zod || pkg.dependencies?.valibot || pkg.devDependencies?.typescript)) {
+    l1Hits.push('typed-schema-or-ts');
+  }
+
+  // L2: Static analysis (lint/format/import-boundary/dead-code tools)
+  const l2Hits = [];
+  for (const m of [
+    'biome.json',
+    'biome.jsonc',
+    'eslint.config.js',
+    'eslint.config.mjs',
+    '.eslintrc.json',
+    '.eslintrc.js',
+    'ruff.toml',
+    '.pre-commit-config.yaml',
+    'knip.json',
+  ]) {
+    if (fs.existsSync(path.join(root, m))) l2Hits.push(m);
+  }
+  if (pkg?.scripts && Object.keys(pkg.scripts).some((k) => /lint|typecheck|check|format/i.test(k))) {
+    l2Hits.push('pkg-static-scripts');
+  }
+  const wfDir = path.join(root, '.github', 'workflows');
+  if (fs.existsSync(wfDir)) {
+    const wfs = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/i.test(f));
+    for (const wf of wfs) {
+      try {
+        const raw = fs.readFileSync(path.join(wfDir, wf), 'utf8');
+        if (/--check|eslint|biome|ruff|clippy|mypy|tsc\b|doctor\b/i.test(raw)) {
+          l2Hits.push(`ci-static(${wf})`);
+          break;
+        }
+      } catch {
+        // ignore unreadable workflow
+      }
+    }
+  }
+
+  // L3: Testing gradient (integration/e2e/property/fuzz/mutation)
+  const testFiles = walkFiles(root, (_, n) => /\.(test|spec)\.(mjs|cjs|js|ts|tsx|py|go|rs)$/.test(n));
+  let hasPropertyOrFuzz = false;
+  let hasE2eOrIntegration = false;
+  for (const tf of testFiles.slice(0, 60)) {
+    const rel = path.relative(root, tf).toLowerCase();
+    if (rel.includes('e2e') || rel.includes('integration')) hasE2eOrIntegration = true;
+    try {
+      const src = fs.readFileSync(tf, 'utf8');
+      if (
+        /from\s+['"]fast-check['"]|require\(['"]fast-check['"]\)|fc\.assert|import\s+hypothesis|proptest!|quickcheck!|@given\(/i.test(
+          src
+        )
+      ) {
+        hasPropertyOrFuzz = true;
+      }
+      if (/playwright|cypress|supertest|spawnSync|execFileSync/i.test(src)) {
+        hasE2eOrIntegration = true;
+      }
+    } catch {
+      // ignore unreadable file
+    }
+  }
+  const l3Hits = [];
+  if (testFiles.length) l3Hits.push(`tests(${testFiles.length})`);
+  if (hasE2eOrIntegration) l3Hits.push('integration-or-e2e');
+  if (hasPropertyOrFuzz) l3Hits.push('property-or-fuzz');
+
+  // L4: Formal methods / explicit invariants
+  const formalFiles = walkFiles(root, (_, n) => /\.(tla|lean|smt2|als)$/i.test(n));
+  const l4Hits = formalFiles.length ? [`formal(${formalFiles.length})`] : [];
+
+  // L5: Runtime verification & deterministic replay seeds
+  const l5Hits = [];
+  const seedDir = path.join(root, '.deep-think', 'replay-seeds');
+  const seedFiles = fs.existsSync(seedDir)
+    ? fs.readdirSync(seedDir).filter((f) => f.endsWith('.json'))
+    : [];
+  if (seedFiles.length) {
+    let lockedCount = 0;
+    let failingCount = 0;
+    for (const f of seedFiles) {
+      const parsed = readJsonObjectSafe(path.join(seedDir, f));
+      if (parsed.ok && parsed.data.status === 'locked') lockedCount++;
+      else failingCount++;
+    }
+    l5Hits.push(`replay-seeds(${lockedCount} locked, ${failingCount} failing)`);
+  }
+  if (fs.existsSync(path.join(root, 'IMPOSSIBLE.md'))) l5Hits.push('IMPOSSIBLE.md');
+
+  // L6: Fast feedback loop / CI gates
+  const l6Hits = [];
+  if (fs.existsSync(wfDir) && fs.readdirSync(wfDir).some((f) => /\.ya?ml$/i.test(f))) {
+    l6Hits.push('github-ci');
+  }
+  if (pkg?.scripts?.test) l6Hits.push('npm-test');
+  if (fs.existsSync(path.join(root, 'Makefile')) || fs.existsSync(path.join(root, 'justfile'))) {
+    l6Hits.push('task-runner');
+  }
+
+  const layers = {
+    L1_codebaseShape: { covered: l1Hits.length > 0, signals: l1Hits },
+    L2_staticAnalysis: { covered: l2Hits.length > 0, signals: l2Hits },
+    L3_testingGradient: { covered: l3Hits.length > 0, signals: l3Hits },
+    L4_formalMethods: { covered: l4Hits.length > 0, signals: l4Hits },
+    L5_runtimeAndSeeds: { covered: l5Hits.length > 0, signals: l5Hits },
+    L6_feedbackLoop: { covered: l6Hits.length > 0, signals: l6Hits },
+    L7_agentProse: {
+      files: inv.totalFiles,
+      bytes: inv.totalBytes,
+      estTokens: Math.ceil(inv.totalBytes / 3.6),
+    },
+  };
+
+  const coreHardCovered = [
+    layers.L1_codebaseShape.covered,
+    layers.L2_staticAnalysis.covered,
+    layers.L3_testingGradient.covered,
+    layers.L5_runtimeAndSeeds.covered,
+    layers.L6_feedbackLoop.covered,
+  ].filter(Boolean).length;
+
+  const determinismScore = Math.min(
+    100,
+    (layers.L1_codebaseShape.covered ? 20 : 0) +
+      (layers.L2_staticAnalysis.covered ? 18 : 0) +
+      (layers.L3_testingGradient.covered ? 20 : 0) +
+      (hasPropertyOrFuzz ? 10 : 0) +
+      (layers.L4_formalMethods.covered ? 7 : 0) +
+      (layers.L5_runtimeAndSeeds.covered ? 13 : 0) +
+      (layers.L6_feedbackLoop.covered ? 12 : 0)
+  );
+
+  // Meta-factory slop: heavy agent prose (>=4KB) while core hard guardrails (L1/L2/L3/L5/L6) < 2
+  const metaFactorySlopAlert = inv.totalBytes >= 4000 && coreHardCovered < 2;
+
+  const nextHighestLeverage = [];
+  if (!layers.L3_testingGradient.covered) {
+    nextHighestLeverage.push('Add real integration/E2E or property tests (L3) before adding more rules');
+  } else if (!hasPropertyOrFuzz) {
+    nextHighestLeverage.push('Upgrade recurring bug fixes into property/fuzz tests (L3)');
+  }
+  if (!layers.L1_codebaseShape.covered) {
+    nextHighestLeverage.push('Tighten type/schema boundaries so illegal states are unrepresentable (L1)');
+  }
+  if (!layers.L2_staticAnalysis.covered) {
+    nextHighestLeverage.push('Add fast static lint/formatter gate (L2)');
+  }
+  if (!layers.L5_runtimeAndSeeds.covered) {
+    nextHighestLeverage.push('Save crash counterexamples via `dt.mjs seed add` for deterministic replay (L5)');
+  }
+  if (metaFactorySlopAlert) {
+    nextHighestLeverage.unshift(
+      'ALERT: Heavy prose rules with weak hard guardrails — build L1-L3 code checks and prune L7 prose'
+    );
+  }
+
+  return {
+    ok: true,
+    root,
+    determinismScore,
+    coreHardCovered,
+    metaFactorySlopAlert,
+    layers,
+    nextHighestLeverage,
+  };
+}
+
+export function manageSeeds(
+  repoDir = process.cwd(),
+  action = 'list',
+  { name = '', invariant = '', payload = '', testRef = '' } = {}
+) {
+  const root = path.resolve(repoDir);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    return { ok: false, issues: [`Directory does not exist: ${root}`] };
+  }
+  const realRoot = fs.realpathSync(root);
+  const seedDir = path.join(realRoot, '.deep-think', 'replay-seeds');
+
+  if (action === 'add') {
+    const cleanName = String(name || '').trim();
+    const cleanInv = String(invariant || '').trim();
+    if (!cleanName || !cleanInv) {
+      return {
+        ok: false,
+        issues: ['Both seed name and violated invariant are required for seed add'],
+      };
+    }
+    const id = makeSafeSlug(cleanName, 'seed');
+    fs.mkdirSync(seedDir, { recursive: true });
+    const filePath = path.join(seedDir, `${id}.json`);
+    if (fs.existsSync(filePath)) {
+      const existing = readJsonObjectSafe(filePath);
+      if (existing.ok && existing.data.status === 'locked') {
+        return {
+          ok: false,
+          issues: [
+            `Refusing to overwrite locked replay seed "${id}" (locked by ${existing.data.lockedTest})`,
+          ],
+        };
+      }
+      if (existing.ok && existing.data.name && existing.data.name !== cleanName) {
+        return {
+          ok: false,
+          issues: [`Seed id collision on "${id}" with existing seed "${existing.data.name}"`],
+        };
+      }
+    }
+    let parsedPayload = payload;
+    if (typeof payload === 'string' && payload.trim()) {
+      try {
+        parsedPayload = JSON.parse(payload);
+      } catch {
+        parsedPayload = payload;
+      }
+    }
+    const record = {
+      id,
+      name: cleanName,
+      invariant: cleanInv,
+      payload: parsedPayload ?? '',
+      status: 'failing',
+      lockedTest: null,
+      createdAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(filePath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+    return { ok: true, action: 'add', file: filePath, seed: record };
+  }
+
+  if (action === 'lock') {
+    const cleanTarget = String(name || '').trim();
+    const cleanTest = String(testRef || invariant || '').trim();
+    if (!cleanTarget || !cleanTest) {
+      return {
+        ok: false,
+        issues: ['Both seed id/name and a permanent test file path are required for seed lock'],
+      };
+    }
+    const testFilePart = cleanTest.split(/[#:\s]/)[0];
+    const resolvedTestFile = path.resolve(realRoot, testFilePart);
+    if (!testFilePart || !fs.existsSync(resolvedTestFile)) {
+      return {
+        ok: false,
+        issues: [
+          `Referenced permanent test file does not exist: ${testFilePart} — write the real regression/property test before locking this seed`,
+        ],
+      };
+    }
+    const realTestFile = fs.realpathSync(resolvedTestFile);
+    const relTestPath = path.relative(realRoot, realTestFile);
+    if (
+      !relTestPath ||
+      relTestPath.startsWith('..') ||
+      path.isAbsolute(relTestPath) ||
+      !fs.statSync(realTestFile).isFile()
+    ) {
+      return {
+        ok: false,
+        issues: [
+          `Permanent test reference must be a real file inside the repository (rejected: ${testFilePart})`,
+        ],
+      };
+    }
+    if (!fs.existsSync(seedDir)) {
+      return { ok: false, issues: [`No replay-seeds directory in ${realRoot}`] };
+    }
+    const id = makeSafeSlug(cleanTarget, 'seed');
+    const directPath = path.join(seedDir, `${id}.json`);
+    const candidates = fs.readdirSync(seedDir).filter((f) => f.endsWith('.json'));
+    let filePath = fs.existsSync(directPath) ? directPath : null;
+    if (!filePath) {
+      const hit = candidates.find((f) => {
+        const parsed = readJsonObjectSafe(path.join(seedDir, f));
+        return parsed.ok && (parsed.data.id === cleanTarget || parsed.data.name === cleanTarget);
+      });
+      if (hit) filePath = path.join(seedDir, hit);
+    }
+    if (!filePath) {
+      return { ok: false, issues: [`Replay seed not found: ${cleanTarget}`] };
+    }
+    const parsedTarget = readJsonObjectSafe(filePath);
+    if (!parsedTarget.ok) {
+      return {
+        ok: false,
+        issues: [`Corrupt replay seed JSON at ${path.basename(filePath)}: ${parsedTarget.error}`],
+      };
+    }
+    const record = parsedTarget.data;
+    record.status = 'locked';
+    record.lockedTest = cleanTest;
+    record.lockedAt = new Date().toISOString();
+    fs.writeFileSync(filePath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+    return { ok: true, action: 'lock', file: filePath, seed: record };
+  }
+
+  if (!fs.existsSync(seedDir)) {
+    return {
+      ok: true,
+      exists: false,
+      seedDir,
+      failingCount: 0,
+      lockedCount: 0,
+      corruptFiles: [],
+      seeds: [],
+    };
+  }
+  const seeds = [];
+  const corruptFiles = [];
+  for (const f of fs
+    .readdirSync(seedDir)
+    .filter((x) => x.endsWith('.json'))
+    .sort()) {
+    const parsed = readJsonObjectSafe(path.join(seedDir, f));
+    if (parsed.ok) seeds.push(parsed.data);
+    else corruptFiles.push({ file: f, error: parsed.error });
+  }
+
+  return {
+    ok: corruptFiles.length === 0,
+    exists: true,
+    seedDir,
+    failingCount: seeds.filter((s) => s.status !== 'locked').length,
+    lockedCount: seeds.filter((s) => s.status === 'locked').length,
+    corruptFiles,
+    seeds,
   };
 }
 
@@ -864,9 +1241,42 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     const res = manageWorktree(target, sub, { slug: slugArg });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'harness') {
+    const res = runHarnessAudit(arg1 || process.cwd());
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'seed') {
+    const seedSubs = new Set(['list', 'add', 'lock']);
+    let target = process.cwd();
+    let sub = 'list';
+    let a1 = arg3;
+    let a2 = arg4;
+    let a3 = arg5;
+    if (!arg1) {
+      sub = 'list';
+    } else if (seedSubs.has(arg1)) {
+      sub = arg1;
+      a1 = arg2;
+      a2 = arg3;
+      a3 = arg4;
+    } else if ((!arg2 && fs.existsSync(arg1) && fs.statSync(arg1).isDirectory()) || seedSubs.has(arg2)) {
+      target = arg1;
+      sub = arg2 || 'list';
+    } else {
+      console.error('Usage: dt.mjs seed [repo] <list|add|lock> [name] [invariant|testRef] [payload]');
+      process.exit(2);
+    }
+    const res = manageSeeds(target, sub, {
+      name: a1,
+      invariant: a2,
+      testRef: a2,
+      payload: a3,
+    });
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
   } else {
     console.error(
-      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree`
+      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed`
     );
     process.exit(2);
   }

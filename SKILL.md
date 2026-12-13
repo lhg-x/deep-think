@@ -1,12 +1,12 @@
 ---
 name: deep-think
 description: >-
-  口语许愿感知、M1-M4 四挡宏模式与无限自进化（RSI）工程深度思考引擎。当用户显式输入 /deep-think（或 M1/M2/M3/M4、/evolve），或用日常大白话“许愿”、要求先锻造高水平 Prompt 不急着改代码（“帮我打磨/锻造Prompt”“先别动手给我指令”）、思路卡死求跨学科破界（“方案太普通像行活”“帮我破界打开思路”）、压缩拖延排期/清空待办（“一直拖着怎么三天搞定/清空待办”）、做前端界面/提取参考站审美/放大100倍美感（“帮我做个前端页面”“照这个网站感觉做”）、吐槽体感痛点或质疑假提速（“感觉又不运行了”“连改两次没好”“提速数字真的假的”）、开启原生 worktree 研发流水线或过夜无人值守巡航（“用原生流程做”“我去睡了你自己摸索跑通为止”）、或触发无限自进化 RSI（“把这个妙招存进纲领”“这个错又犯了治一下”“规则越写越长变笨了”）及结项审改三问时，优先读取本 Skill 并路由至 M1-M4 宏组合或 8 大原子分支与 26 条工程原则。纯事实问答与明确小改静默忽略。
+  口语许愿感知、M1-M4 四挡宏模式与无限自进化（RSI）工程深度思考引擎。当用户显式输入 /deep-think（或 M1/M2/M3/M4、/evolve），或用日常大白话“许愿”、要求先锻造高水平 Prompt 不急着改代码（“帮我打磨/锻造Prompt”“先别动手给我指令”）、思路卡死求跨学科破界与霸王咒语 OP Spells（“方案太普通像行活”“帮我破界打开思路”）、压缩拖延排期/清空待办（“一直拖着怎么三天搞定/清空待办”）、做前端界面/提取参考站审美/放大100倍美感（“帮我做个前端页面”“照这个网站感觉做”）、吐槽体感痛点或质疑假提速（“感觉又不运行了”“连改两次没好”“提速数字真的假的”）、开启原生 worktree 研发流水线/暴徒混沌压测或过夜无人值守巡航（“用原生流程做”“我去睡了你自己摸索跑通为止”）、或触发无限自进化 RSI 与 7 层确定性栈体检（“把这个妙招存进纲领”“这个错又犯了治一下”“规则越写越长变笨了”）及结项审改三问时，优先读取本 Skill 并路由至 M1-M4 宏组合或 8 大原子分支与 27 条工程原则。纯事实问答与明确小改静默忽略。
 ---
 
 # Deep Think — 口语许愿翻译 · M1-M4 宏流水线 · 无限自进化（RSI）引擎
 
-专为**“用户用自然口语许愿，机器突破保守预期、用确定性实证与零负担单键闭环兑现，并越用越短越硬”**设计。配套零依赖机械引擎 `node <skill-dir>/scripts/dt.mjs`（`doctor` / `no-prose` / `cruise-init` / `ecosystem` / `pulse` / `impossible` / `evolve` / `worktree` / `push-check` / `ship`）。
+专为**“用户用自然口语许愿，机器突破保守预期、用确定性实证与零负担单键闭环兑现，并越用越短越硬”**设计。配套零依赖机械引擎 `node <skill-dir>/scripts/dt.mjs`（`doctor` / `no-prose` / `cruise-init` / `ecosystem` / `pulse` / `impossible` / `evolve` / `worktree` / `harness` / `seed` / `push-check` / `ship`）。
 
 ---
 
@@ -24,25 +24,25 @@ description: >-
 | 宏模式 | 一句话怎么说（自然口语或极简口令） | 串联分支 | 你会直接拿到什么（机器全包闭环） |
 | :--- | :--- | :--- | :--- |
 | **M1 · Prompt 锻造** | `/deep-think M1 <想法>` 或 *“先别改代码，帮我把这段话打磨/锻造成高水平 Prompt”* | 单读 [align.md](./references/align.md)（子模式 M1） | **零误伤省 Token**：3 行复述确认 + **「版1·即用精炼版」×「版2·破界野心版」**双版可跨 AI 复制指令；**默认物理停手**，回**「版1」**或**「版2」**即刻无缝转 M3 开干。 |
-| **M2 · 灵感破界** | `/deep-think M2 <痛点>` 或 *“思路卡死/方案太像普通行活，帮我破界打开思路”* | 组合 [challenge.md](./references/challenge.md) + [align.md](./references/align.md) | **4 步连击**：跨学科借行家术语（`/reframe`）→ 顶尖专家盲区四问（`/sharpen`）→ `10x/100x` 两人公司颠覆压测 → **推翻默认前提 + ≤1 小时最小验真实验**。 |
-| **M3 · 原生研发流水线** | `/deep-think M3 <需求/Bug>` 或 *“用原生流程做…” / “实证排查这个疑难 Bug”* | 组合 [spike.md](./references/spike.md) + [red-team.md](./references/red-team.md)（过夜加 [cruise.md](./references/cruise.md)） | **拒写空洞长文**：2~3 个可运行原型对比 → `dt.mjs worktree` 独立沙盒干净编码除草 → 真实运行/UI/落库证据 → **独立干净子代理写审分离盲验** → 验绿自动直推。 |
-| **M4 · 无限自进化 (RSI)** | `/deep-think /evolve add\|correct\|prune` 或 *“把这个妙招存进纲领 / 这个错又犯了 / 规则太长变笨了”* | 组合 [retro.md](./references/retro.md) + [code-audit.md](./references/code-audit.md) | **`dt.mjs evolve` 硬把关**：存妙招过**防噪三问**精准入库；重复错**强制删软文字下沉为受限 API/类型/Lint/测试**；硬化率告警时做 `/no-prose` 盲测消融瘦身。 |
+| **M2 · 灵感破界** | `/deep-think M2 <痛点>` 或 *“思路卡死/方案太像普通行活，帮我破界打开思路”* | 组合 [challenge.md](./references/challenge.md) + [align.md](./references/align.md) | **4 步连击**：跨学科借 **OP Spells** 咒语词（`/reframe`）→ 顶尖专家盲区四问（`/sharpen`）→ `10x/100x` 妄想级压测与杠杆上移 → **推翻默认前提 + ≤1 小时最小验真实验**。 |
+| **M3 · 原生研发流水线** | `/deep-think M3 <需求/Bug>` 或 *“用原生流程做…” / “实证排查这个疑难 Bug”* | 组合 [spike.md](./references/spike.md) + [red-team.md](./references/red-team.md)（过夜加 [cruise.md](./references/cruise.md)） | **拒写空洞长文**：`Arena` 多版原型 + **败者基因嫁接** → `dt.mjs worktree` 沙盒干净编码 → 暴徒混沌压测与 **`dt.mjs seed` 崩溃种子锁死** → **独立干净子代理盲验** → 验绿直推。 |
+| **M4 · 无限自进化 (RSI)** | `/deep-think /evolve add\|correct\|prune` 或 *“把这个妙招存进纲领 / 这个错又犯了 / 规则太长变笨了”* | 组合 [retro.md](./references/retro.md) + [code-audit.md](./references/code-audit.md) | **`dt.mjs evolve` + `harness` 双把关**：存妙招过**防噪三问**；重复错按 **7 层确定性栈（L1–L6）** 删软升硬；反伪软件工厂红灯或硬化率告警时做 `/no-prose` 盲测瘦身。 |
 
 ---
 
-## 3. 八大原子工程分支路由表（按需单读 + 26 原则速查）
+## 3. 八大原子工程分支路由表（按需单读 + 27 原则速查）
 
 | 分支 | 目标文件 | 口语许愿 / 体感痛点信号（无需专业词） | 排除与分流边界 |
 | :--- | :--- | :--- | :--- |
-| **1. `align`** | [references/align.md](./references/align.md) | **M1 锻造双版 Prompt**、模糊构想翻译、**工期除以 30 拆三篮障碍**、跨领域词穷（`/reframe`+`/sharpen`）、积压待办四象限清仓、跑通工序固化。 | 怀疑老路子本身不对/求四连击破界 → `challenge`（M2）；直接做多版真代码原型 → `spike`。 |
-| **2. `challenge`** | [references/challenge.md](./references/challenge.md) | **M2 破界四连击**、连改两次没好（`Attack the Premise`）、禁打两行创可贴补丁、`Explain the Number` 反假提速质询、L0~L3 淘金漏斗、两人 AI 公司自我颠覆。 | **纯前端 UI 审美/丝滑度/实化感严禁单独走本分支** → 必须走 `ui-taste`。 |
-| **3. `spike`** | [references/spike.md](./references/spike.md) | **M3 多版真原型胜过开会**、`dt.mjs worktree` 独立干净沙盒、`@sunset YYYY-MM-DD` 学习态到期默认砍掉止损、冻结基准公平爬山刷分。 | 前端多版原型同步读 `ui-taste`；离席过夜长跑转 `cruise`；单一方案找并发漏洞走 `red-team`。 |
-| **4. `red-team`** | [references/red-team.md](./references/red-team.md) | 红队证伪、`/statechart` 20 边人话状态图猎杀并发反例、四层产品验证 + 五堵非代码高墙、五段式真机验收、**M3 独立干净子代理写审分离盲验**。 | 还在纠结该不该做这件事本身 → `challenge`；局部无副作用小改 → 静默忽略。 |
-| **5. `code-audit`** | [references/code-audit.md](./references/code-audit.md) | `dt.mjs pulse` 回滚率与到期 `@sunset` 僵尸实验清理、查清 `How/Why` 删 30%~50% 死代码、**M4 `/no-prose` 三桶分类与盲测消融除草**。 | 只查单个故障为什么挂 → `challenge`；刚连踩坑想下沉硬防线 → `retro`。 |
-| **6. `retro`** | [references/retro.md](./references/retro.md) | **M4 `/evolve` 无限自进化（`add`/`correct`/`prune`）**、回滚率抬头退回补检查、`samwise` 四层硬焊死 + 属性测试、`IMPOSSIBLE.md` 边界账本、结项审改三问。 | 第一次遇到某 Bug 先修通 → `challenge`；纯清存量死代码 → `code-audit`。 |
+| **1. `align`** | [references/align.md](./references/align.md) | **M1 锻造双版 Prompt**、模糊构想翻译、**工期除以 30 拆三篮障碍**、跨领域词穷（`/reframe` + **OP Spells 咒语词库** + `/sharpen`）、待办四象限清仓。 | 怀疑老路子不对/求四连击破界 → `challenge`（M2）；直接做多版原型嫁接 → `spike`。 |
+| **2. `challenge`** | [references/challenge.md](./references/challenge.md) | **M2 破界四连击**、连改两次没好（`Attack the Premise`）、**极端灌压→剖析→强删一半代码**、`Explain the Number`、**杠杆上移（Harness Up-Level）**、两人公司颠覆。 | **纯前端 UI 审美/丝滑度/实化感严禁单独走本分支** → 必须走 `ui-taste`。 |
+| **3. `spike`** | [references/spike.md](./references/spike.md) | **M3 `Arena` 多版真原型 + 败者基因嫁接（附 `Rationale`）**、`dt.mjs worktree` 干净沙盒、`@sunset YYYY-MM-DD` 到期止损、冻结基准公平爬山。 | 前端多版原型同步读 `ui-taste`；离席过夜长跑转 `cruise`；找并发漏洞走 `red-team`。 |
+| **4. `red-team`** | [references/red-team.md](./references/red-team.md) | **满血隐式不变量证伪（证明或交反例）**、**暴徒集群混沌压测 + `dt.mjs seed` 崩溃种子锁死**、`/statechart`、四层验证、**反口头“好了”红牌**、**M3 干净子代理盲验**。 | 还在纠结该不该做这件事本身 → `challenge`；局部无副作用小改 → 静默忽略。 |
+| **5. `code-audit`** | [references/code-audit.md](./references/code-audit.md) | **`dt.mjs harness` 7 层确定性栈体检 + 反“伪软件工厂”红灯**、`dt.mjs pulse` 回滚率与僵尸实验清理、查 `How/Why` 删 30%~50% 代码、**M4 `/no-prose` 盲测消融**。 | 只查单个故障为什么挂 → `challenge`；刚连踩坑想下沉硬防线 → `retro`。 |
+| **6. `retro`** | [references/retro.md](./references/retro.md) | **M4 `/evolve` 无限自进化（`add`/`correct`/`prune`）**、**7 层确定性工程栈（L1–L7）焊死** + 崩溃种子与属性测试、`IMPOSSIBLE.md` 边界账本、结项三问。 | 第一次遇到某 Bug 先修通 → `challenge`；纯清存量死代码 → `code-audit`。 |
 | **7. `ui-taste`** | [references/ui-taste.md](./references/ui-taste.md) | 项目类型自动嗅探匹配「暖纸贴纸/手账 · 深海毛玻璃 Bento · 软糖轻 3D」与专属主色、`extract-taste` 参考站 `:root` 实测反编译画布、五步 100 倍实化乘数。 | 无障碍超大热区与单层直达默认强制生效；收尾精修可联动动效打磨技能。 |
 | **8. `cruise`** | [references/cruise.md](./references/cruise.md) | `/figure-it-out` 离席睡眠巡航（“我去睡了你自己摸索跑通为止”）、低风险易验证待办夜间批量清零、`decision-log.tsv` 账本 + 30 秒一页极简晨报。 | 必先建客观裁判与 TSV 账本；触及模型真上限记 `IMPOSSIBLE.md`，高危红线记 `open` 绕行。 |
-| **26 原则卡** | [references/principles.md](./references/principles.md) | 仅在点名工程原则或做全原则裁决时按需单读，平时不预加载。 | 汇报时翻译成大白话，禁堆英文术语。 |
+| **27 原则卡** | [references/principles.md](./references/principles.md) | 仅在点名工程原则或做全原则裁决时按需单读，平时不预加载。 | 汇报时翻译成大白话，禁堆英文术语。 |
 | **`ignore`** | *不读取任何文件* | **仅用于非显式调用**：日常事实问答与明确小活，立即静默退出正常干活。 | 显式手打 `/deep-think` 禁用。 |
 
 ---
