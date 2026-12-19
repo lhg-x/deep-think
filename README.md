@@ -18,6 +18,7 @@
   - `node scripts/dt.mjs harness [repo]`：**7 层确定性工程栈体检 & 反“伪软件工厂”红灯**——实测项目在 L1（代码形态）→ L6（反馈环）的确定性硬得分，若发现 L7 规则文字厚重（≥4KB）而硬护栏薄弱，立即拉响 `metaFactorySlopAlert` 逼你停写规则先补硬检查；
   - `node scripts/dt.mjs seed [repo] <list|add|lock> [...]`：**暴徒混沌压测崩溃种子库**——把每个压测崩溃或隐式不变量反例存成 `.deep-think/replay-seeds/*.json` 确定性重放种子；在写出真实回归/属性测试文件并传入 `seed lock` 前，机械拒绝标记为“已修复”；
   - `node scripts/dt.mjs fleet [registry-json] [--summary]`：**全书桌多项目批量体检排优**——自动扫描本机注册的全部常改项目，一次性跑完 7 层确定性栈 + 崩溃种子 + 30 天回滚率，按 P0→P3 自动排布 L1–L6 补短板优先级榜单；
+  - `node scripts/dt.mjs judge-check [repo] [--base=<ref>] [--freeze-ui] [--no-new-deps] [--strict]`：**防“改裁判”硬禁令扫描器**——在极端提速或大重构后机械检查 `git diff`，拦阻跳过/静音测试、放宽阈值/超时/帧率门禁、净减断言、`|| true` 绕过门禁、空 `catch` 吞错、无回滚乐观更新、未批新增依赖及冻结 UI 改动；
   - `node scripts/dt.mjs push-check [repo] [--public]` & `node scripts/dt.mjs ship <repo> "<msg>" [--public]`：用 `/deep-think` 完成大功能变动且实测全绿后，自动拦截 `.env`/密钥/隐私泄漏并一键执行 `git commit` + 常规 `git push`（禁 `--force`），无需人工再敲“推送”。
 - **先实验后问人 & 无障碍零负担单键闭环**：
   - **实验能定的分歧绝不烦用户**：开口提问前先采访代码库与跑几十秒原型实验，只把实验测不出的纯个人偏好与不可逆高危红线翻译成 **2~3 个纯大白话选项**交给人类拍板；
@@ -62,8 +63,8 @@ deep-think/
 ├── .github/workflows/ci.yml  # L6 确定性 CI 门禁（node --check + doctor --public + dt.test.mjs + harness）
 ├── .deep-think/replay-seeds/ # L5 确定性崩溃重放种子库（写永久测试后才允许 lock）
 ├── scripts/
-│   ├── dt.mjs                # 零依赖机械引擎（13 命令）：doctor / no-prose / cruise-init / ecosystem / pulse / impossible / evolve / worktree / harness / seed / fleet / push-check / ship
-│   └── dt.test.mjs           # Node 原生自动化测试套件（16 项单测与属性不变量校验）
+│   ├── dt.mjs                # 零依赖机械引擎（14 命令）：doctor / no-prose / cruise-init / ecosystem / pulse / impossible / evolve / worktree / harness / seed / fleet / judge-check / push-check / ship
+│   └── dt.test.mjs           # Node 原生自动化测试套件（18 项单测与属性不变量校验）
 ├── references/
 │   ├── align.md              # 分支 1：M1 双版锻造 / 工期除以 30 / /reframe + OP Spells 词库 / 待办四象限
 │   ├── challenge.md          # 分支 2：M2 破界四连击 / 极端灌压砍半代码 / 杠杆上移 / 两人创业公司颠覆

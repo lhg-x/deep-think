@@ -6,7 +6,7 @@ description: >-
 
 # Deep Think — 口语许愿翻译 · M1-M4 宏流水线 · 无限自进化（RSI）引擎
 
-专为**“用户用自然口语许愿，机器突破保守预期、用确定性实证与零负担单键闭环兑现，并越用越短越硬”**设计。配套零依赖机械引擎 `node <skill-dir>/scripts/dt.mjs`（`doctor` / `no-prose` / `cruise-init` / `ecosystem` / `pulse` / `impossible` / `evolve` / `worktree` / `harness` / `seed` / `fleet` / `push-check` / `ship`）。
+专为**“用户用自然口语许愿，机器突破保守预期、用确定性实证与零负担单键闭环兑现，并越用越短越硬”**设计。配套零依赖机械引擎 `node <skill-dir>/scripts/dt.mjs`（`doctor` / `no-prose` / `cruise-init` / `ecosystem` / `pulse` / `impossible` / `evolve` / `worktree` / `harness` / `seed` / `fleet` / `judge-check` / `push-check` / `ship`）。
 
 ---
 
@@ -37,7 +37,7 @@ description: >-
 | **1. `align`** | [references/align.md](./references/align.md) | **M1 锻造双版 Prompt**、模糊构想翻译、**工期除以 30 拆三篮障碍**、跨领域词穷（`/reframe` + **OP Spells 咒语词库** + `/sharpen`）、待办四象限清仓。 | 怀疑老路子不对/求四连击破界 → `challenge`（M2）；直接做多版原型嫁接 → `spike`。 |
 | **2. `challenge`** | [references/challenge.md](./references/challenge.md) | **M2 破界四连击**、连改两次没好（`Attack the Premise`）、**极端灌压→剖析→强删一半代码**、`Explain the Number`、**杠杆上移（Harness Up-Level）**、两人公司颠覆。 | **纯前端 UI 审美/丝滑度/实化感严禁单独走本分支** → 必须走 `ui-taste`。 |
 | **3. `spike`** | [references/spike.md](./references/spike.md) | **M3 `Arena` 多版真原型 + 败者基因嫁接（附 `Rationale`）**、`dt.mjs worktree` 干净沙盒、`@sunset YYYY-MM-DD` 到期止损、冻结基准公平爬山。 | 前端多版原型同步读 `ui-taste`；离席过夜长跑转 `cruise`；找并发漏洞走 `red-team`。 |
-| **4. `red-team`** | [references/red-team.md](./references/red-team.md) | **满血隐式不变量证伪（证明或交反例）**、**暴徒集群混沌压测 + `dt.mjs seed` 崩溃种子锁死**、`/statechart`、四层验证、**反口头“好了”红牌**、**M3 干净子代理盲验**。 | 还在纠结该不该做这件事本身 → `challenge`；局部无副作用小改 → 静默忽略。 |
+| **4. `red-team`** | [references/red-team.md](./references/red-team.md) | **满血隐式不变量证伪（证明或交反例）**、**暴徒压测 + `dt.mjs seed` 种子锁死**、**`dt.mjs judge-check` 防改裁判**、`/statechart`、四层验证、**M3 干净子代理盲验**。 | 还在纠结该不该做这件事本身 → `challenge`；局部无副作用小改 → 静默忽略。 |
 | **5. `code-audit`** | [references/code-audit.md](./references/code-audit.md) | **`dt.mjs harness` 7 层确定性栈体检 + 反“伪软件工厂”红灯**、`dt.mjs pulse` 回滚率与僵尸实验清理、查 `How/Why` 删 30%~50% 代码、**M4 `/no-prose` 盲测消融**。 | 只查单个故障为什么挂 → `challenge`；刚连踩坑想下沉硬防线 → `retro`。 |
 | **6. `retro`** | [references/retro.md](./references/retro.md) | **M4 `/evolve` 无限自进化（`add`/`correct`/`prune`）**、**7 层确定性工程栈（L1–L7）焊死** + 崩溃种子与属性测试、`IMPOSSIBLE.md` 边界账本、结项三问。 | 第一次遇到某 Bug 先修通 → `challenge`；纯清存量死代码 → `code-audit`。 |
 | **7. `ui-taste`** | [references/ui-taste.md](./references/ui-taste.md) | 项目类型自动嗅探匹配「暖纸贴纸/手账 · 深海毛玻璃 Bento · 软糖轻 3D」与专属主色、`extract-taste` 参考站 `:root` 实测反编译画布、五步 100 倍实化乘数。 | 无障碍超大热区与单层直达默认强制生效；收尾精修可联动动效打磨技能。 |

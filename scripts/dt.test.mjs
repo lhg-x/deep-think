@@ -19,6 +19,7 @@ import {
   runHarnessAudit,
   manageSeeds,
   runFleetHarness,
+  runJudgeCheck,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -554,5 +555,150 @@ test('runFleetHarness audits multiple registered projects and ranks urgent faili
     assert.equal(fleet.projects[fleet.projects.length - 1].priorityTier, 'P3');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runJudgeCheck catches judge-tampering moves (skip, relaxed thresholds, dropped asserts, error swallow, new deps, frozen UI)', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-judge-bad-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
+    git('init');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    fs.writeFileSync(
+      path.join(repo, 'app.test.js'),
+      [
+        "import assert from 'node:assert/strict';",
+        'const timeout = 500;',
+        'const minFps = 60;',
+        'function check(x) {',
+        '  assert.equal(x, 1);',
+        '  assert.ok(x > 0);',
+        '  expect(x).toBeCloseTo(1.2345, 4);',
+        '}',
+        '',
+      ].join('\n')
+    );
+    fs.writeFileSync(
+      path.join(repo, 'optimistic.js'),
+      'export async function save(fn) { return await fn(); }\n'
+    );
+    fs.writeFileSync(
+      path.join(repo, 'package.json'),
+      JSON.stringify({ name: 'demo', scripts: { test: 'node --test' }, dependencies: {} }, null, 2) + '\n'
+    );
+    fs.writeFileSync(
+      path.join(repo, 'panel.css'),
+      '.panel { transition-duration: 180ms; color: #111111; }\n'
+    );
+    git('add', '.');
+    git('commit', '-m', 'base');
+
+    // Now tamper with judge, assertions, optimistic error handling, deps, and frozen UI
+    fs.writeFileSync(
+      path.join(repo, 'app.test.js'),
+      [
+        "import assert from 'node:assert/strict';",
+        'const timeout = 5000;',
+        'const minFps = 30;',
+        "test.skip('slow path', () => {});",
+        'function check(x) {',
+        '  expect(x).toBeCloseTo(1.2345, 1);',
+        '}',
+        '',
+      ].join('\n')
+    );
+    fs.writeFileSync(
+      path.join(repo, 'optimistic.js'),
+      'export async function save(fn) { try { return await fn(); } catch (e) {} }\n'
+    );
+    fs.writeFileSync(
+      path.join(repo, 'package.json'),
+      JSON.stringify(
+        { name: 'demo', scripts: { test: 'node --test || true' }, dependencies: { lodash: '^4.17.21' } },
+        null,
+        2
+      ) + '\n'
+    );
+    fs.writeFileSync(
+      path.join(repo, 'panel.css'),
+      '.panel { transition-duration: 600ms; color: #999999; }\n'
+    );
+
+    const res = runJudgeCheck(repo, { freezeUi: true, noNewDeps: true });
+    assert.equal(res.ok, false);
+    const cats = new Set(res.findings.map((f) => f.category));
+    assert.ok(cats.has('test-skip'), `missing test-skip: ${[...cats]}`);
+    assert.ok(cats.has('assertion-dropped'), `missing assertion-dropped: ${[...cats]}`);
+    assert.ok(cats.has('threshold-weakened'), `missing threshold-weakened: ${[...cats]}`);
+    assert.ok(cats.has('gate-bypass'), `missing gate-bypass: ${[...cats]}`);
+    assert.ok(cats.has('error-swallow'), `missing error-swallow: ${[...cats]}`);
+    assert.ok(cats.has('optimistic-no-rollback'), `missing optimistic-no-rollback: ${[...cats]}`);
+    assert.ok(cats.has('new-dependency'), `missing new-dependency: ${[...cats]}`);
+    assert.ok(cats.has('frozen-ui-change'), `missing frozen-ui-change: ${[...cats]}`);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('runJudgeCheck stays green on legitimate optimization, extra assertions, optimistic rollback, and doc prose', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-judge-good-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
+    git('init');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    fs.writeFileSync(
+      path.join(repo, 'app.test.js'),
+      "import assert from 'node:assert/strict';\nassert.equal(1, 1);\n"
+    );
+    fs.writeFileSync(path.join(repo, 'optimistic.js'), 'export async function save(fn) { return fn(); }\n');
+    fs.writeFileSync(
+      path.join(repo, 'package.json'),
+      JSON.stringify({ name: 'demo', scripts: { test: 'node --test' }, dependencies: {} }, null, 2) + '\n'
+    );
+    fs.writeFileSync(path.join(repo, 'README.md'), '# Demo\n');
+    git('add', '.');
+    git('commit', '-m', 'base');
+
+    // Empty diff should be clean
+    const emptyRes = runJudgeCheck(repo, { freezeUi: true, noNewDeps: true, strict: true });
+    assert.equal(emptyRes.ok, true);
+    assert.equal(emptyRes.clean, true);
+
+    // Legitimate optimization + rollback + more assertions + doc mention of timeout/skip
+    fs.writeFileSync(
+      path.join(repo, 'app.test.js'),
+      "import assert from 'node:assert/strict';\nassert.equal(1, 1);\nassert.equal(2, 2);\n"
+    );
+    fs.writeFileSync(
+      path.join(repo, 'optimistic.js'),
+      [
+        'export async function save(fn, prev, setState, onError) {',
+        '  try {',
+        '    return await fn();',
+        '  } catch (err) {',
+        '    setState(prev); // rollback',
+        '    onError(err);',
+        '    throw err;',
+        '  }',
+        '}',
+        '',
+      ].join('\n')
+    );
+    fs.writeFileSync(
+      path.join(repo, 'package.json'),
+      JSON.stringify({ name: 'demo', scripts: { test: 'node --test', bench: 'node bench.js' }, dependencies: {} }, null, 2) + '\n'
+    );
+    fs.writeFileSync(
+      path.join(repo, 'README.md'),
+      '# Demo\nNever bump timeout = 99999 or add test.skip().\n'
+    );
+
+    const goodRes = runJudgeCheck(repo, { freezeUi: true, noNewDeps: true, strict: true });
+    assert.equal(goodRes.ok, true, `Unexpected findings: ${JSON.stringify(goodRes.findings)}`);
+    assert.equal(goodRes.clean, true);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
   }
 });

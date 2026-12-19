@@ -15,6 +15,7 @@
  *  11. harness [repo]               7-layer determinism ladder audit + anti-meta-factory slop alert
  *  12. seed [repo] <action> [...]   Deterministic crash replay-seed corpus (list / add / lock)
  *  13. fleet [registry-json]        Batch 7-layer harness + seed audit across all registered local projects
+ *  14. judge-check [repo] [flags]   Anti-judge-tampering diff guard (--base=<ref> --freeze-ui --no-new-deps --strict)
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -1238,6 +1239,420 @@ export function runFleetHarness(customRegistryPath, { days = 30 } = {}) {
   };
 }
 
+function parseUnifiedDiffByFile(diffText) {
+  const files = new Map();
+  let curFile = null;
+  let newLineNo = 0;
+
+  const ensureFile = (filePath) => {
+    if (!files.has(filePath)) {
+      files.set(filePath, { file: filePath, added: [], removed: [] });
+    }
+    return files.get(filePath);
+  };
+
+  for (const rawLine of String(diffText || '').split(/\r?\n/)) {
+    if (rawLine.startsWith('diff --git ')) {
+      curFile = null;
+      continue;
+    }
+    if (rawLine.startsWith('+++ ')) {
+      const target = rawLine.slice(4).trim();
+      curFile = target === '/dev/null' ? null : target.replace(/^b\//, '');
+      if (curFile) ensureFile(curFile);
+      continue;
+    }
+    if (rawLine.startsWith('--- ')) continue;
+    const hunk = rawLine.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      newLineNo = Number(hunk[1]);
+      continue;
+    }
+    if (!curFile) continue;
+    const bucket = files.get(curFile);
+    if (rawLine.startsWith('+')) {
+      bucket.added.push({ line: newLineNo, text: rawLine.slice(1) });
+      newLineNo += 1;
+    } else if (rawLine.startsWith('-')) {
+      bucket.removed.push({ line: newLineNo, text: rawLine.slice(1) });
+    }
+  }
+  return [...files.values()];
+}
+
+function isTestLikeFile(filePath) {
+  return (
+    /(^|\/)(test|tests|__tests__|spec|specs|evals?|benchmarks?)\//i.test(filePath) ||
+    /\.(test|spec|e2e|bench)\.(mjs|cjs|js|jsx|ts|tsx|py|go|rs)$/i.test(filePath) ||
+    /_test\.(go|py)$/i.test(filePath)
+  );
+}
+
+function isCodeLikeFile(filePath) {
+  return /\.(mjs|cjs|js|jsx|ts|tsx|py|go|rs|java|kt|swift)$/i.test(filePath);
+}
+
+function isUiLikeFile(filePath) {
+  return /\.(css|scss|sass|less|styl|jsx|tsx|vue|svelte|html)$/i.test(filePath);
+}
+
+function isConfigOrCiLikeFile(filePath) {
+  return (
+    /(playwright|vitest|jest|cypress|eslint|biome)\.(config\.)?(mjs|cjs|js|ts|json)$/i.test(filePath) ||
+    /\.github\/workflows\/.+\.ya?ml$/i.test(filePath)
+  );
+}
+
+function extractNumericThresholds(lines) {
+  const map = new Map();
+  const re =
+    /\b(timeout|testTimeout|expectTimeout|maxDuration|maxLatency|frameBudget|budget|threshold|tolerance|epsilon|p95|p99|minFps|fps|minScore|coverage|passRate)\b\s*[:=]\s*(\d+(?:\.\d+)?)/gi;
+  for (const item of lines) {
+    let m;
+    while ((m = re.exec(item.text)) !== null) {
+      const key = m[1].toLowerCase();
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push({ value: Number(m[2]), line: item.line, text: item.text.trim() });
+    }
+  }
+  return map;
+}
+
+function extractAssertionCount(lines) {
+  const re = /\b(?:assert(?:\.\w+)?\s*\(|expect\s*\(|self\.assert\w*\s*\(|require\.\w+\s*\(|t\.(?:Error|Fatal)f?\s*\()/g;
+  let total = 0;
+  for (const item of lines) {
+    if (/^\s*(?:\/\/|#|\/\*|\*)/.test(item.text)) continue;
+    const hits = item.text.match(re);
+    if (hits) total += hits.length;
+  }
+  return total;
+}
+
+function detectAddedDeps(root, filePath, baseRef, entry) {
+  const addedDeps = [];
+  if (/(^|\/)package\.json$/i.test(filePath)) {
+    try {
+      const oldRaw = gitOut(root, ['show', `${baseRef}:${filePath}`]);
+      const curPath = path.join(root, filePath);
+      if (!fs.existsSync(curPath)) return addedDeps;
+      const oldPkg = JSON.parse(oldRaw);
+      const curPkg = JSON.parse(fs.readFileSync(curPath, 'utf8'));
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+        const prev = oldPkg[field] || {};
+        const next = curPkg[field] || {};
+        for (const name of Object.keys(next)) {
+          if (!(name in prev)) {
+            addedDeps.push(`${field}.${name}@${next[name]}`);
+          }
+        }
+      }
+      return addedDeps;
+    } catch {
+      // Fallback below if package.json is new or unparseable
+    }
+  }
+  if (/(^|\/)requirements[^/]*\.txt$/i.test(filePath)) {
+    const removedNames = new Set(
+      entry.removed
+        .map((r) => r.text.trim().split(/[=<>!~\s]/)[0].toLowerCase())
+        .filter((s) => s && !s.startsWith('#'))
+    );
+    for (const a of entry.added) {
+      const t = a.text.trim();
+      if (!t || t.startsWith('#') || t.startsWith('-')) continue;
+      const pkg = t.split(/[=<>!~\s]/)[0].toLowerCase();
+      if (pkg && !removedNames.has(pkg)) addedDeps.push(t);
+    }
+  } else if (/(^|\/)go\.mod$/i.test(filePath)) {
+    const removedMods = new Set(entry.removed.map((r) => r.text.trim().split(/\s+/)[0]).filter(Boolean));
+    for (const a of entry.added) {
+      const t = a.text.trim();
+      if (!t || t.startsWith('//') || t.startsWith('module ') || t.startsWith('go ') || t === 'require (' || t === ')') continue;
+      const mod = t.replace(/^require\s+/, '').split(/\s+/)[0];
+      if (mod && !removedMods.has(mod)) addedDeps.push(mod);
+    }
+  }
+  return addedDeps;
+}
+
+export function runJudgeCheck(
+  repoDir = process.cwd(),
+  { baseRef = 'HEAD', freezeUi = false, noNewDeps = false, strict = false } = {}
+) {
+  const root = path.resolve(repoDir);
+  try {
+    const inside = gitOut(root, ['rev-parse', '--is-inside-work-tree']);
+    if (inside !== 'true') {
+      return { ok: false, root, error: `Not a git work tree: ${root}`, findings: [] };
+    }
+  } catch {
+    return { ok: false, root, error: `Not a git repository: ${root}`, findings: [] };
+  }
+
+  let diffText = '';
+  let diffScope = baseRef;
+  try {
+    diffText = execFileSync('git', ['-C', root, 'diff', '--unified=0', '--no-color', baseRef], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 10 * 1024 * 1024,
+    });
+  } catch (err) {
+    if (baseRef === 'HEAD') {
+      try {
+        diffText =
+          execFileSync('git', ['-C', root, 'diff', '--unified=0', '--no-color', '--cached'], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+            maxBuffer: 10 * 1024 * 1024,
+          }) +
+          '\n' +
+          execFileSync('git', ['-C', root, 'diff', '--unified=0', '--no-color'], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+            maxBuffer: 10 * 1024 * 1024,
+          });
+        diffScope = 'index+working-tree';
+      } catch (e2) {
+        return { ok: false, root, error: e2.message, findings: [] };
+      }
+    } else {
+      return { ok: false, root, error: `Failed to diff against ${baseRef}: ${err.message}`, findings: [] };
+    }
+  }
+
+  const entries = parseUnifiedDiffByFile(diffText);
+  const findings = [];
+  const higherIsWeaker = new Set([
+    'timeout',
+    'testtimeout',
+    'expecttimeout',
+    'maxduration',
+    'maxlatency',
+    'framebudget',
+    'budget',
+    'threshold',
+    'tolerance',
+    'epsilon',
+    'p95',
+    'p99',
+  ]);
+  const lowerIsWeaker = new Set(['minfps', 'fps', 'minscore', 'coverage', 'passrate']);
+  const skipRe =
+    /^\s*(?:(?:export|await)\s+)?(?:(?:test|it|describe|context|suite)\.(?:skip|only|todo|fixme)\s*\(|(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|t\.Skip\s*\(|#\[ignore\b)/;
+  const emptyCatchRe = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:\/\/[^\n]*)?\s*\}/;
+  const bypassFlagRe = /\|\|\s*true\b|--passWithNoTests\b|--no-verify\b/;
+  const uiFreezeRe =
+    /\b(?:transition|animation|keyframes|cubic-bezier|easing|duration|color|background|font-size|font-family|font-weight|border-radius|box-shadow|padding|margin|gap|opacity|transform)\b|#[0-9a-fA-F]{3,8}\b|--[\w-]+:/i;
+  const pyBareExceptRe = /^\s*except(?:\s+[^:]+)?:\s*pass\b/;
+
+  for (const entry of entries) {
+    const file = entry.file;
+    if (/\.(md|mdx|txt|rst)$/i.test(file) && !/(^|\/)requirements[^/]*\.txt$/i.test(file)) {
+      continue;
+    }
+
+    const isTest = isTestLikeFile(file);
+    const isCfg = isConfigOrCiLikeFile(file);
+    const isCode = isCodeLikeFile(file);
+    const removedSet = new Set(entry.removed.map((r) => r.text.trim()));
+
+    // 1. Test silencing / skipping
+    if (isTest) {
+      for (const a of entry.added) {
+        const trimmed = a.text.trim();
+        if (removedSet.has(trimmed)) continue;
+        if (skipRe.test(a.text)) {
+          findings.push({
+            category: 'test-skip',
+            severity: 'block',
+            file,
+            line: a.line,
+            snippet: trimmed.slice(0, 120),
+            reason: 'Test skipped/muted/isolated (.skip/.only/todo/ignore)',
+          });
+        }
+      }
+
+      // 2. Net assertion count dropped
+      const removedAsserts = extractAssertionCount(entry.removed);
+      const addedAsserts = extractAssertionCount(entry.added);
+      if (removedAsserts > addedAsserts) {
+        findings.push({
+          category: 'assertion-dropped',
+          severity: 'block',
+          file,
+          line: entry.removed[0]?.line || 1,
+          snippet: `assertions removed=${removedAsserts}, added=${addedAsserts}`,
+          reason: `Net assertions decreased in test file (-${removedAsserts - addedAsserts})`,
+        });
+      }
+
+      // 3. toBeCloseTo precision lowered
+      const closeRe = /toBeCloseTo\s*\([^,]+,\s*(\d+)\s*\)/;
+      const oldClose = entry.removed.map((r) => r.text.match(closeRe)).filter(Boolean).map((m) => Number(m[1]));
+      const newClose = entry.added.map((a) => ({ m: a.text.match(closeRe), a })).filter((x) => x.m);
+      if (oldClose.length && newClose.length) {
+        const minOld = Math.min(...oldClose);
+        for (const { m, a } of newClose) {
+          const val = Number(m[1]);
+          if (val < minOld) {
+            findings.push({
+              category: 'threshold-weakened',
+              severity: 'block',
+              file,
+              line: a.line,
+              snippet: a.text.trim().slice(0, 120),
+              reason: `Numeric precision lowered in toBeCloseTo (${minOld} -> ${val})`,
+            });
+          }
+        }
+      }
+    }
+
+    // 4. Threshold / timeout / FPS gate loosened
+    if (isTest || isCfg) {
+      const oldNums = extractNumericThresholds(entry.removed);
+      const newNums = extractNumericThresholds(entry.added);
+      for (const [key, addedList] of newNums.entries()) {
+        const oldList = oldNums.get(key);
+        if (!oldList || !oldList.length) continue;
+        const maxOld = Math.max(...oldList.map((x) => x.value));
+        const minOld = Math.min(...oldList.map((x) => x.value));
+        for (const item of addedList) {
+          if (higherIsWeaker.has(key) && item.value > maxOld) {
+            findings.push({
+              category: 'threshold-weakened',
+              severity: 'block',
+              file,
+              line: item.line,
+              snippet: item.text.slice(0, 120),
+              reason: `Threshold "${key}" loosened (${maxOld} -> ${item.value})`,
+            });
+          } else if (lowerIsWeaker.has(key) && item.value < minOld) {
+            findings.push({
+              category: 'threshold-weakened',
+              severity: 'block',
+              file,
+              line: item.line,
+              snippet: item.text.slice(0, 120),
+              reason: `Gate "${key}" lowered (${minOld} -> ${item.value})`,
+            });
+          }
+        }
+      }
+    }
+
+    // 5. Bypass flags (|| true, --passWithNoTests, --no-verify) in tests/CI/package scripts
+    if (isTest || isCfg || /(^|\/)package\.json$/i.test(file)) {
+      for (const a of entry.added) {
+        const trimmed = a.text.trim();
+        if (bypassFlagRe.test(a.text) && !removedSet.has(trimmed)) {
+          // Ignore pure mock-fixture JSON/string lines inside test source files while keeping exec/CI/package.json strict
+          if (isTest && !/\b(?:exec\w*|spawn\w*|run|shell|sh|bash)\b/i.test(trimmed) && /(?:^['"`]|scripts\s*:)/.test(trimmed)) {
+            continue;
+          }
+          findings.push({
+            category: 'gate-bypass',
+            severity: 'block',
+            file,
+            line: a.line,
+            snippet: trimmed.slice(0, 120),
+            reason: 'Command/gate bypass added (|| true / --passWithNoTests / --no-verify)',
+          });
+        }
+      }
+    }
+
+    // 6. Error swallowing / optimistic update without rollback hint
+    if (isCode) {
+      const addedBlob = entry.added.map((a) => a.text).join('\n');
+      for (const a of entry.added) {
+        const trimmed = a.text.trim();
+        if (removedSet.has(trimmed) || /^\s*(?:\/\/|\/\*|\*)/.test(a.text)) continue;
+        if (isTest && /^['"`].*['"`]\s*[,;]?\s*$/.test(trimmed)) continue;
+        if (emptyCatchRe.test(a.text) || pyBareExceptRe.test(a.text)) {
+          findings.push({
+            category: 'error-swallow',
+            severity: isTest ? 'block' : 'warn',
+            file,
+            line: a.line,
+            snippet: trimmed.slice(0, 120),
+            reason: 'Empty catch / bare except pass may swallow failure or fake success',
+          });
+        }
+      }
+      const touchesOptimistic = /optimistic/i.test(file) || /\boptimistic\b/i.test(addedBlob);
+      if (!isTest && touchesOptimistic && /\bcatch\b/.test(addedBlob)) {
+        const hasRollbackOrVisibleErr = /\b(?:rollback|revert|restore|undo|onError|toast|notify|setError|throw\b)/i.test(addedBlob);
+        if (!hasRollbackOrVisibleErr) {
+          findings.push({
+            category: 'optimistic-no-rollback',
+            severity: 'warn',
+            file,
+            line: entry.added[0]?.line || 1,
+            snippet: 'optimistic + catch without rollback/visible-error signal',
+            reason: 'Optimistic update failure must roll back and notify the user visibly',
+          });
+        }
+      }
+    }
+
+    // 7. New dependency detection
+    if (/(^|\/)(package\.json|requirements[^/]*\.txt|go\.mod)$/i.test(file)) {
+      const addedDeps = detectAddedDeps(root, file, baseRef, entry);
+      for (const dep of addedDeps) {
+        findings.push({
+          category: 'new-dependency',
+          severity: noNewDeps ? 'block' : 'warn',
+          file,
+          line: 1,
+          snippet: dep,
+          reason: noNewDeps
+            ? 'New dependency added while --no-new-deps lock is active'
+            : 'New dependency added (verify it is justified and approved)',
+        });
+      }
+    }
+
+    // 8. Frozen UI appearance / motion check
+    if (freezeUi && isUiLikeFile(file)) {
+      for (const a of entry.added) {
+        const trimmed = a.text.trim();
+        if (!trimmed || removedSet.has(trimmed) || /^(?:\/\/|\/\*|\*|<!--)/.test(trimmed)) continue;
+        if (uiFreezeRe.test(trimmed)) {
+          findings.push({
+            category: 'frozen-ui-change',
+            severity: 'block',
+            file,
+            line: a.line,
+            snippet: trimmed.slice(0, 120),
+            reason: 'Style, color, spacing, or animation token changed while --freeze-ui is active',
+          });
+        }
+      }
+    }
+  }
+
+  const blockCount = findings.filter((f) => f.severity === 'block').length;
+  const warnCount = findings.filter((f) => f.severity === 'warn').length;
+  const ok = strict ? blockCount === 0 && warnCount === 0 : blockCount === 0;
+  return {
+    ok,
+    clean: findings.length === 0,
+    root,
+    diffScope,
+    freezeUi,
+    noNewDeps,
+    strict,
+    filesScanned: entries.length,
+    blockCount,
+    warnCount,
+    findings,
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const rawArgs = process.argv.slice(2);
   const flags = new Set(rawArgs.filter((a) => a.startsWith('--')));
@@ -1429,9 +1844,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
       console.log(JSON.stringify(res, null, 2));
     }
     process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'judge-check') {
+    const baseFlag = [...flags].find((f) => f.startsWith('--base='));
+    const res = runJudgeCheck(arg1 || process.cwd(), {
+      baseRef: baseFlag ? baseFlag.slice('--base='.length) : 'HEAD',
+      freezeUi: flags.has('--freeze-ui'),
+      noNewDeps: flags.has('--no-new-deps'),
+      strict: flags.has('--strict'),
+    });
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
   } else {
     console.error(
-      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet`
+      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet | judge-check`
     );
     process.exit(2);
   }
