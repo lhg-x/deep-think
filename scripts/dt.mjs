@@ -17,6 +17,7 @@
  *  13. fleet [registry-json]        Batch 7-layer harness + seed audit across all registered local projects
  *  14. judge-check [repo] [flags]   Anti-judge-tampering diff guard (--base=<ref> --head=<ref> --freeze-ui --no-new-deps --strict)
  *  15. install-hook [repo]          Install idempotent local git pre-push hook running judge-check
+ *  16. zpd <ledger> <action> [...]  M5 Vygotsky ZPD daily learning ledger (init/status/log/rate)
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -38,6 +39,7 @@ const EXPECTED_REFS = [
   'ui-taste.md',
   'cruise.md',
   'principles.md',
+  'zpd.md',
 ];
 
 function walkFiles(dir, predicate, out = [], depth = 0) {
@@ -1721,6 +1723,144 @@ done
   return { ok: true, root, hookPath, dtScript: resolvedDt };
 }
 
+export function manageZpd(
+  ledgerPath = path.join(DEFAULT_SKILL_DIR, 'ZPD-LEDGER.tsv'),
+  action = 'status',
+  { topic = '', domain = '', difficulty = 3, summary = '', feedback = '', takeaway = '' } = {}
+) {
+  const header = 'ts\ttopic\tdomain\tdifficulty\tstatus\tfeedback\ttakeaway\tsummary';
+  const cleanCell = (v) =>
+    String(v ?? '')
+      .replace(/[\t\r\n]+/g, ' ')
+      .trim();
+  const clampDiff = (n) => {
+    const parsed = Number(n);
+    return Math.max(1, Math.min(5, Math.round(Number.isFinite(parsed) && String(n).trim() !== '' ? parsed : 3)));
+  };
+
+  const ensureFile = () => {
+    if (!fs.existsSync(ledgerPath)) {
+      fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
+      fs.writeFileSync(ledgerPath, `${header}\n`, 'utf8');
+    }
+  };
+
+  const readRows = () => {
+    if (!fs.existsSync(ledgerPath)) return [];
+    const lines = fs
+      .readFileSync(ledgerPath, 'utf8')
+      .split(/\r?\n/)
+      .filter((l) => l.trim().length > 0);
+    if (lines.length <= 1) return [];
+    return lines.slice(1).map((line) => {
+      const [ts = '', t = '', dom = '', diff = '3', status = 'logged', fb = '', take = '', sum = ''] =
+        line.split('\t');
+      return {
+        ts,
+        topic: t,
+        domain: dom,
+        difficulty: clampDiff(diff),
+        status,
+        feedback: fb,
+        takeaway: take,
+        summary: sum,
+      };
+    });
+  };
+
+  const writeRows = (rows) => {
+    ensureFile();
+    const body = rows
+      .map((r) =>
+        [
+          r.ts,
+          cleanCell(r.topic),
+          cleanCell(r.domain),
+          clampDiff(r.difficulty),
+          cleanCell(r.status),
+          cleanCell(r.feedback),
+          cleanCell(r.takeaway),
+          cleanCell(r.summary),
+        ].join('\t')
+      )
+      .join('\n');
+    fs.writeFileSync(ledgerPath, body ? `${header}\n${body}\n` : `${header}\n`, 'utf8');
+  };
+
+  const computeRecommended = (rows) => {
+    if (rows.length === 0) return 3;
+    const last = rows[rows.length - 1];
+    if (last.feedback === 'easy') return clampDiff(last.difficulty + 1);
+    if (last.feedback === 'hard') return clampDiff(last.difficulty - 1);
+    return clampDiff(last.difficulty);
+  };
+
+  const buildStatus = (rows) => {
+    const recommendedDifficulty = computeRecommended(rows);
+    return {
+      ok: true,
+      ledgerPath,
+      exists: fs.existsSync(ledgerPath),
+      totalArticles: rows.length,
+      ratedCount: rows.filter((r) => r.feedback).length,
+      currentDifficulty: rows.length ? rows[rows.length - 1].difficulty : 3,
+      recommendedDifficulty,
+      coveredTopics: rows.map((r) => r.topic).filter(Boolean),
+      recent: rows.slice(-5),
+    };
+  };
+
+  if (action === 'init') {
+    ensureFile();
+    return buildStatus(readRows());
+  }
+
+  if (action === 'status') {
+    return buildStatus(readRows());
+  }
+
+  if (action === 'log') {
+    const cleanTopic = cleanCell(topic);
+    if (!cleanTopic) {
+      return { ok: false, error: 'Missing topic for zpd log' };
+    }
+    const rows = readRows();
+    const recDiff = difficulty === undefined || difficulty === '' ? computeRecommended(rows) : clampDiff(difficulty);
+    rows.push({
+      ts: new Date().toISOString(),
+      topic: cleanTopic,
+      domain: cleanCell(domain) || 'general',
+      difficulty: recDiff,
+      status: 'delivered',
+      feedback: '',
+      takeaway: '',
+      summary: cleanCell(summary),
+    });
+    writeRows(rows);
+    return buildStatus(rows);
+  }
+
+  if (action === 'rate') {
+    const normMap = { '1': 'easy', easy: 'easy', '2': 'fit', fit: 'fit', '3': 'hard', hard: 'hard' };
+    const fb = normMap[String(feedback || '').trim().toLowerCase()];
+    if (!fb) {
+      return { ok: false, error: 'Invalid feedback; use easy(1) | fit(2) | hard(3)' };
+    }
+    const rows = readRows();
+    if (rows.length === 0) {
+      return { ok: false, error: 'No ZPD articles logged yet; cannot rate' };
+    }
+    const last = rows[rows.length - 1];
+    last.feedback = fb;
+    last.status = 'rated';
+    if (takeaway) last.takeaway = cleanCell(takeaway);
+    writeRows(rows);
+    return buildStatus(rows);
+  }
+
+  return { ok: false, error: `Unknown zpd action: ${action}. Use: init | status | log | rate` };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const rawArgs = process.argv.slice(2);
   const flags = new Set(rawArgs.filter((a) => a.startsWith('--')));
@@ -1928,9 +2068,37 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     const res = installPrePushHook(arg1 || process.cwd());
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'zpd') {
+    const zpdSubs = new Set(['init', 'status', 'log', 'rate']);
+    let ledger = path.join(DEFAULT_SKILL_DIR, 'ZPD-LEDGER.tsv');
+    let sub = 'status';
+    let a1 = '';
+    let a2 = '';
+    let a3 = '';
+    let a4 = '';
+    if (zpdSubs.has(arg1)) {
+      sub = arg1;
+      a1 = arg2 || '';
+      a2 = arg3 || '';
+      a3 = arg4 || '';
+      a4 = arg5 || '';
+    } else if (arg1) {
+      ledger = arg1;
+      sub = arg2 || 'status';
+      a1 = arg3 || '';
+      a2 = arg4 || '';
+      a3 = arg5 || '';
+      a4 = pos[6] || '';
+    }
+    const res =
+      sub === 'rate'
+        ? manageZpd(ledger, sub, { feedback: a1, takeaway: a2 })
+        : manageZpd(ledger, sub, { topic: a1, domain: a2, difficulty: a3, summary: a4 });
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
   } else {
     console.error(
-      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet | judge-check | install-hook`
+      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet | judge-check | install-hook | zpd`
     );
     process.exit(2);
   }

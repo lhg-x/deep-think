@@ -19,7 +19,7 @@ description: >-
 
 ---
 
-## 2. 四挡超级宏模式（M1–M4 自动变速箱：口语或简称一键直达，无需背长英文口令）
+## 2. 五挡超级宏模式（M1–M5 自动变速箱：口语或简称一键直达，无需背长英文口令）
 
 | 宏模式 | 一句话怎么说（自然口语或极简口令） | 串联分支 | 你会直接拿到什么（机器全包闭环） |
 | :--- | :--- | :--- | :--- |
@@ -27,6 +27,7 @@ description: >-
 | **M2 · 灵感破界** | `/deep-think M2 <痛点>` 或 *“思路卡死/方案太像普通行活，帮我破界打开思路”* | 组合 [challenge.md](./references/challenge.md) + [align.md](./references/align.md) | **4 步连击**：跨学科借 **OP Spells** 咒语词（`/reframe`）→ 顶尖专家盲区四问（`/sharpen`）→ `10x/100x` 妄想级压测与杠杆上移 → **推翻默认前提 + ≤1 小时最小验真实验**。 |
 | **M3 · 原生研发流水线** | `/deep-think M3 <需求/Bug>` 或 *“用原生流程做…” / “实证排查这个疑难 Bug”* | 组合 [spike.md](./references/spike.md) + [red-team.md](./references/red-team.md)（过夜加 [cruise.md](./references/cruise.md)） | **拒写空洞长文**：`Arena` 多版原型 + **败者基因嫁接** → `dt.mjs worktree` 沙盒干净编码 → 暴徒混沌压测与 **`dt.mjs seed` 崩溃种子锁死** → **独立干净子代理盲验** → 验绿直推。 |
 | **M4 · 无限自进化 (RSI)** | `/deep-think /evolve add\|correct\|prune` 或 *“把这个妙招存进纲领 / 这个错又犯了 / 规则太长变笨了”* | 组合 [retro.md](./references/retro.md) + [code-audit.md](./references/code-audit.md) | **`dt.mjs evolve` + `harness` 双把关**：存妙招过**防噪三问**；重复错按 **7 层确定性栈（L1–L6）** 删软升硬；反伪软件工厂红灯或硬化率告警时做 `/no-prose` 盲测瘦身。 |
+| **M5 · 每日认知拓展 (ZPD)** | `/deep-think M5 [领域]` 或 *“今天给我写一篇拓展认知的文章 / 难度太简单或太难”* | 单读 [zpd.md](./references/zpd.md) | **维果茨基最近发展区**：先查 `dt.mjs zpd` 去重并按上次反馈自动调难（1–5 级）→ 锚点连接 + 真实案例 + 跨学科联想 + 递进反问 + 微迁移，读后回 `1/2/3` 动态校准。 |
 
 ---
 

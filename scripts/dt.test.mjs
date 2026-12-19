@@ -21,6 +21,7 @@ import {
   runFleetHarness,
   runJudgeCheck,
   installPrePushHook,
+  manageZpd,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -745,5 +746,57 @@ test('runJudgeCheck supports exact --base/--head commit ranges and installPrePus
     assert.equal(h3.skipped, true);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('manageZpd tracks covered topics, sanitizes TSV, and dynamically clamps difficulty 1..5', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-zpd-'));
+  const ledger = path.join(tmpDir, 'ZPD-LEDGER.tsv');
+  try {
+    const s0 = manageZpd(ledger, 'init');
+    assert.equal(s0.ok, true);
+    assert.equal(s0.totalArticles, 0);
+    assert.equal(s0.recommendedDifficulty, 3);
+
+    // Rate before logging should fail
+    assert.equal(manageZpd(ledger, 'rate', { feedback: 'easy' }).ok, false);
+
+    // Log with tab/newline characters to verify TSV escaping
+    const s1 = manageZpd(ledger, 'log', {
+      topic: '古德哈特定律\t(Goodhart)',
+      domain: '系统工程',
+      difficulty: 4,
+      summary: '指标变目标\n就会失真',
+    });
+    assert.equal(s1.ok, true);
+    assert.equal(s1.totalArticles, 1);
+    assert.deepEqual(s1.coveredTopics, ['古德哈特定律 (Goodhart)']);
+
+    // Easy rating bumps 4 -> 5; another easy clamps at 5
+    const r1 = manageZpd(ledger, 'rate', { feedback: '1', takeaway: '别让单一分数统治决策' });
+    assert.equal(r1.ok, true);
+    assert.equal(r1.recommendedDifficulty, 5);
+    assert.equal(r1.ratedCount, 1);
+
+    manageZpd(ledger, 'log', { topic: '控制论PID', domain: '控制论', difficulty: 5 });
+    const r2 = manageZpd(ledger, 'rate', { feedback: 'easy' });
+    assert.equal(r2.recommendedDifficulty, 5);
+
+    // Hard rating lowers 5 -> 4; and 1 -> 1 clamped
+    const r3 = manageZpd(ledger, 'rate', { feedback: 'hard' });
+    assert.equal(r3.recommendedDifficulty, 4);
+
+    manageZpd(ledger, 'log', { topic: '熵增入门', domain: '热力学', difficulty: 1 });
+    const r4 = manageZpd(ledger, 'rate', { feedback: '3' });
+    assert.equal(r4.recommendedDifficulty, 1);
+
+    // Fit rating keeps level unchanged
+    const r5 = manageZpd(ledger, 'rate', { feedback: 'fit' });
+    assert.equal(r5.recommendedDifficulty, 1);
+
+    // Invalid feedback rejected
+    assert.equal(manageZpd(ledger, 'rate', { feedback: 'bogus' }).ok, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
