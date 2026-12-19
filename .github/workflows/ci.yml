@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -19,6 +21,14 @@ jobs:
           node --check scripts/dt.test.mjs
       - name: Skill doctor & privacy gate (L2)
         run: node scripts/dt.mjs doctor . --public
+      - name: Anti-judge-tampering guard (L2/L6)
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha || github.event.before }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            BASE_SHA="$(git rev-parse "${HEAD_SHA}~1" 2>/dev/null || echo "$HEAD_SHA")"
+          fi
+          node scripts/dt.mjs judge-check . --base="$BASE_SHA" --head="$HEAD_SHA"
       - name: Behavioral & property test suite (L3)
         run: node --test scripts/dt.test.mjs
       - name: 7-layer determinism harness audit (L1-L7)

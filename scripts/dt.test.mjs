@@ -20,6 +20,7 @@ import {
   manageSeeds,
   runFleetHarness,
   runJudgeCheck,
+  installPrePushHook,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -698,6 +699,50 @@ test('runJudgeCheck stays green on legitimate optimization, extra assertions, op
     const goodRes = runJudgeCheck(repo, { freezeUi: true, noNewDeps: true, strict: true });
     assert.equal(goodRes.ok, true, `Unexpected findings: ${JSON.stringify(goodRes.findings)}`);
     assert.equal(goodRes.clean, true);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('runJudgeCheck supports exact --base/--head commit ranges and installPrePushHook stays idempotent & safe', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-hook-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    git('init');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    fs.writeFileSync(path.join(repo, 'a.test.js'), "import assert from 'node:assert/strict';\nassert.equal(1, 1);\n");
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'demo', dependencies: {} }, null, 2) + '\n');
+    git('add', '.');
+    git('commit', '-m', 'base');
+    const baseSha = git('rev-parse', 'HEAD');
+
+    // Commit a bad change
+    fs.writeFileSync(path.join(repo, 'a.test.js'), "import assert from 'node:assert/strict';\ntest.skip('x', () => {});\n");
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'demo', dependencies: { x: '1.0.0' } }, null, 2) + '\n');
+    git('add', '.');
+    git('commit', '-m', 'bad');
+    const headSha = git('rev-parse', 'HEAD');
+
+    // Working tree restored cleanly to something else shouldn't hide the bad commit range
+    fs.writeFileSync(path.join(repo, 'a.test.js'), "import assert from 'node:assert/strict';\nassert.equal(1, 1);\n");
+    const rangeRes = runJudgeCheck(repo, { baseRef: baseSha, headRef: headSha, noNewDeps: true });
+    assert.equal(rangeRes.ok, false);
+    assert.ok(rangeRes.findings.some((f) => f.category === 'test-skip'));
+    assert.ok(rangeRes.findings.some((f) => f.category === 'assertion-dropped'));
+    assert.ok(rangeRes.findings.some((f) => f.category === 'new-dependency'));
+
+    // Hook install + idempotent re-install
+    const h1 = installPrePushHook(repo);
+    assert.equal(h1.ok, true);
+    const h2 = installPrePushHook(repo);
+    assert.equal(h2.ok, true);
+
+    // Custom hook protection (refuse overwrite)
+    fs.writeFileSync(h1.hookPath, '#!/bin/sh\necho custom\n');
+    const h3 = installPrePushHook(repo);
+    assert.equal(h3.ok, false);
+    assert.equal(h3.skipped, true);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

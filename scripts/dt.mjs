@@ -15,7 +15,8 @@
  *  11. harness [repo]               7-layer determinism ladder audit + anti-meta-factory slop alert
  *  12. seed [repo] <action> [...]   Deterministic crash replay-seed corpus (list / add / lock)
  *  13. fleet [registry-json]        Batch 7-layer harness + seed audit across all registered local projects
- *  14. judge-check [repo] [flags]   Anti-judge-tampering diff guard (--base=<ref> --freeze-ui --no-new-deps --strict)
+ *  14. judge-check [repo] [flags]   Anti-judge-tampering diff guard (--base=<ref> --head=<ref> --freeze-ui --no-new-deps --strict)
+ *  15. install-hook [repo]          Install idempotent local git pre-push hook running judge-check
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -1329,15 +1330,21 @@ function extractAssertionCount(lines) {
   return total;
 }
 
-function detectAddedDeps(root, filePath, baseRef, entry) {
+function detectAddedDeps(root, filePath, baseRef, headRef, entry) {
   const addedDeps = [];
   if (/(^|\/)package\.json$/i.test(filePath)) {
     try {
       const oldRaw = gitOut(root, ['show', `${baseRef}:${filePath}`]);
-      const curPath = path.join(root, filePath);
-      if (!fs.existsSync(curPath)) return addedDeps;
+      let newRaw = '';
+      if (headRef) {
+        newRaw = gitOut(root, ['show', `${headRef}:${filePath}`]);
+      } else {
+        const curPath = path.join(root, filePath);
+        if (!fs.existsSync(curPath)) return addedDeps;
+        newRaw = fs.readFileSync(curPath, 'utf8');
+      }
       const oldPkg = JSON.parse(oldRaw);
-      const curPkg = JSON.parse(fs.readFileSync(curPath, 'utf8'));
+      const curPkg = JSON.parse(newRaw);
       for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
         const prev = oldPkg[field] || {};
         const next = curPkg[field] || {};
@@ -1378,7 +1385,7 @@ function detectAddedDeps(root, filePath, baseRef, entry) {
 
 export function runJudgeCheck(
   repoDir = process.cwd(),
-  { baseRef = 'HEAD', freezeUi = false, noNewDeps = false, strict = false } = {}
+  { baseRef = 'HEAD', headRef = '', freezeUi = false, noNewDeps = false, strict = false } = {}
 ) {
   const root = path.resolve(repoDir);
   try {
@@ -1391,15 +1398,17 @@ export function runJudgeCheck(
   }
 
   let diffText = '';
-  let diffScope = baseRef;
+  let diffScope = headRef ? `${baseRef}..${headRef}` : baseRef;
   try {
-    diffText = execFileSync('git', ['-C', root, 'diff', '--unified=0', '--no-color', baseRef], {
+    const diffArgs = ['-C', root, 'diff', '--unified=0', '--no-color', baseRef];
+    if (headRef) diffArgs.push(headRef);
+    diffText = execFileSync('git', diffArgs, {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 10 * 1024 * 1024,
     });
   } catch (err) {
-    if (baseRef === 'HEAD') {
+    if (baseRef === 'HEAD' && !headRef) {
       try {
         diffText =
           execFileSync('git', ['-C', root, 'diff', '--unified=0', '--no-color', '--cached'], {
@@ -1601,7 +1610,7 @@ export function runJudgeCheck(
 
     // 7. New dependency detection
     if (/(^|\/)(package\.json|requirements[^/]*\.txt|go\.mod)$/i.test(file)) {
-      const addedDeps = detectAddedDeps(root, file, baseRef, entry);
+      const addedDeps = detectAddedDeps(root, file, baseRef, headRef, entry);
       for (const dep of addedDeps) {
         findings.push({
           category: 'new-dependency',
@@ -1651,6 +1660,65 @@ export function runJudgeCheck(
     warnCount,
     findings,
   };
+}
+
+export function installPrePushHook(repoDir = process.cwd(), { dtScriptPath } = {}) {
+  const root = path.resolve(repoDir);
+  let gitDir = '';
+  try {
+    const rawGitDir = gitOut(root, ['rev-parse', '--git-dir']);
+    gitDir = path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(root, rawGitDir);
+  } catch {
+    return { ok: false, root, error: `Not a git repository: ${root}` };
+  }
+  const hookMarker = '# deep-think judge-check pre-push hook';
+  const hookPath = path.join(gitDir, 'hooks', 'pre-push');
+  fs.mkdirSync(path.dirname(hookPath), { recursive: true });
+  if (fs.existsSync(hookPath)) {
+    const existing = fs.readFileSync(hookPath, 'utf8');
+    if (!existing.includes(hookMarker)) {
+      return {
+        ok: false,
+        root,
+        hookPath,
+        skipped: true,
+        error: 'Existing custom pre-push hook found; refusing to overwrite',
+      };
+    }
+  }
+  const resolvedDt = path.resolve(dtScriptPath || path.join(__dirname, 'dt.mjs'));
+  const script = `#!/bin/sh
+${hookMarker}
+set -eu
+ZERO_SHA="0000000000000000000000000000000000000000"
+DT_SCRIPT="\${DEEP_THINK_DT:-${resolvedDt}}"
+if [ ! -f "$DT_SCRIPT" ]; then
+  DT_SCRIPT="$HOME/.gemini/config/skills/deep-think/scripts/dt.mjs"
+fi
+if [ ! -f "$DT_SCRIPT" ]; then
+  exit 0
+fi
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$local_sha" = "$ZERO_SHA" ]; then
+    continue
+  fi
+  if [ "$remote_sha" = "$ZERO_SHA" ]; then
+    base_sha="$(git merge-base "$local_sha" origin/main 2>/dev/null || git rev-parse "$local_sha~1" 2>/dev/null || true)"
+  else
+    base_sha="$remote_sha"
+  fi
+  if [ -z "$base_sha" ]; then
+    continue
+  fi
+  node "$DT_SCRIPT" judge-check . --base="$base_sha" --head="$local_sha" || {
+    echo "Blocked push: dt.mjs judge-check flagged suspect test/judge tampering ($base_sha..$local_sha)." >&2
+    echo "Review findings above or rerun manually with --no-verify only if explicitly approved." >&2
+    exit 1
+  }
+done
+`;
+  fs.writeFileSync(hookPath, script, { encoding: 'utf8', mode: 0o755 });
+  return { ok: true, root, hookPath, dtScript: resolvedDt };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
@@ -1846,17 +1914,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     process.exit(res.ok ? 0 : 1);
   } else if (cmd === 'judge-check') {
     const baseFlag = [...flags].find((f) => f.startsWith('--base='));
+    const headFlag = [...flags].find((f) => f.startsWith('--head='));
     const res = runJudgeCheck(arg1 || process.cwd(), {
       baseRef: baseFlag ? baseFlag.slice('--base='.length) : 'HEAD',
+      headRef: headFlag ? headFlag.slice('--head='.length) : '',
       freezeUi: flags.has('--freeze-ui'),
       noNewDeps: flags.has('--no-new-deps'),
       strict: flags.has('--strict'),
     });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'install-hook') {
+    const res = installPrePushHook(arg1 || process.cwd());
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
   } else {
     console.error(
-      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet | judge-check`
+      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet | judge-check | install-hook`
     );
     process.exit(2);
   }
