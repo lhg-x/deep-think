@@ -244,7 +244,10 @@ export function runNoProseInventory(repoDir = process.cwd()) {
   ]) {
     if (fs.existsSync(path.join(root, marker))) enforcers.push(marker);
   }
-  const testFiles = walkFiles(root, (_, name) => /\.(test|spec)\.(mjs|cjs|js|ts|tsx|py)$/.test(name));
+  const testFiles = walkFiles(
+    root,
+    (_, name) => /\.(test|spec)\.(mjs|cjs|js|ts|tsx|py|go|rs)$/i.test(name) || /^test_.+\.py$|^.+_test\.(py|go)$/i.test(name)
+  );
   if (testFiles.length) {
     enforcers.push(`native-tests(${testFiles.length})`);
   }
@@ -1216,13 +1219,39 @@ export function runHarnessAudit(repoDir = process.cwd()) {
 
   // L1: Codebase shape (strict types, refinement/schema contracts)
   const l1Hits = [];
-  const tsPath = path.join(root, 'tsconfig.json');
-  if (fs.existsSync(tsPath)) {
-    const tsRaw = fs.readFileSync(tsPath, 'utf8');
-    l1Hits.push(/"strict"\s*:\s*true/.test(tsRaw) ? 'tsconfig(strict)' : 'tsconfig');
+  const tsCandidates = ['tsconfig.json', 'frontend/tsconfig.json', 'client/tsconfig.json', 'web/tsconfig.json'];
+  for (const relTs of tsCandidates) {
+    const tsPath = path.join(root, relTs);
+    if (fs.existsSync(tsPath)) {
+      const tsRaw = fs.readFileSync(tsPath, 'utf8');
+      l1Hits.push(/"strict"\s*:\s*true/.test(tsRaw) ? `${relTs}(strict)` : relTs);
+      break;
+    }
   }
   for (const m of ['Cargo.toml', 'go.mod', 'mypy.ini', 'pyrightconfig.json']) {
     if (fs.existsSync(path.join(root, m))) l1Hits.push(m);
+  }
+  const pyProjPath = path.join(root, 'pyproject.toml');
+  if (fs.existsSync(pyProjPath)) {
+    try {
+      const pyProjRaw = fs.readFileSync(pyProjPath, 'utf8');
+      if (/\[tool\.(?:mypy|pyright)\]/i.test(pyProjRaw)) l1Hits.push('pyproject(typed)');
+    } catch {
+      // ignore unreadable pyproject.toml
+    }
+  }
+  for (const reqName of ['requirements.txt', 'backend/requirements.txt']) {
+    const reqPath = path.join(root, reqName);
+    if (fs.existsSync(reqPath)) {
+      try {
+        if (/\bpydantic\b/i.test(fs.readFileSync(reqPath, 'utf8'))) {
+          l1Hits.push('pydantic-schema');
+          break;
+        }
+      } catch {
+        // ignore unreadable requirements
+      }
+    }
   }
   if (pkg && (pkg.dependencies?.zod || pkg.dependencies?.valibot || pkg.devDependencies?.typescript)) {
     l1Hits.push('typed-schema-or-ts');
@@ -1243,6 +1272,15 @@ export function runHarnessAudit(repoDir = process.cwd()) {
   ]) {
     if (fs.existsSync(path.join(root, m))) l2Hits.push(m);
   }
+  if (fs.existsSync(pyProjPath)) {
+    try {
+      if (/\[tool\.(?:ruff|flake8|pylint|black)\]/i.test(fs.readFileSync(pyProjPath, 'utf8'))) {
+        l2Hits.push('pyproject(lint)');
+      }
+    } catch {
+      // ignore unreadable pyproject.toml
+    }
+  }
   if (pkg?.scripts && Object.keys(pkg.scripts).some((k) => /lint|typecheck|check|format/i.test(k))) {
     l2Hits.push('pkg-static-scripts');
   }
@@ -1252,7 +1290,7 @@ export function runHarnessAudit(repoDir = process.cwd()) {
     for (const wf of wfs) {
       try {
         const raw = fs.readFileSync(path.join(wfDir, wf), 'utf8');
-        if (/--check|eslint|biome|ruff|clippy|mypy|tsc\b|doctor\b/i.test(raw)) {
+        if (/--check|py_compile|compileall|eslint|biome|ruff|clippy|mypy|pyright|tsc\b|doctor\b/i.test(raw)) {
           l2Hits.push(`ci-static(${wf})`);
           break;
         }
@@ -1263,7 +1301,10 @@ export function runHarnessAudit(repoDir = process.cwd()) {
   }
 
   // L3: Testing gradient (integration/e2e/property/fuzz/mutation)
-  const testFiles = walkFiles(root, (_, n) => /\.(test|spec)\.(mjs|cjs|js|ts|tsx|py|go|rs)$/.test(n));
+  const testFiles = walkFiles(
+    root,
+    (_, n) => /\.(test|spec)\.(mjs|cjs|js|ts|tsx|py|go|rs)$/i.test(n) || /^test_.+\.py$|^.+_test\.(py|go)$/i.test(n)
+  );
   let hasPropertyOrFuzz = false;
   let hasE2eOrIntegration = false;
   for (const tf of testFiles.slice(0, 60)) {
@@ -1272,13 +1313,13 @@ export function runHarnessAudit(repoDir = process.cwd()) {
     try {
       const src = fs.readFileSync(tf, 'utf8');
       if (
-        /from\s+['"]fast-check['"]|require\(['"]fast-check['"]\)|fc\.assert|import\s+hypothesis|proptest!|quickcheck!|@given\(/i.test(
+        /from\s+['"]fast-check['"]|require\(['"]fast-check['"]\)|fc\.assert|import\s+hypothesis|proptest!|quickcheck!|@given\(|property[-_ ]?fuzz/i.test(
           src
         )
       ) {
         hasPropertyOrFuzz = true;
       }
-      if (/playwright|cypress|supertest|spawnSync|execFileSync/i.test(src)) {
+      if (/playwright|cypress|supertest|TestClient|httpx\.AsyncClient|spawnSync|execFileSync/i.test(src)) {
         hasE2eOrIntegration = true;
       }
     } catch {
