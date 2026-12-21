@@ -1,0 +1,14 @@
+{
+  "id": "ship-blocks-unlocked-seed-and-judge-tamper",
+  "name": "ship-blocks-unlocked-seed-and-judge-tamper",
+  "invariant": "runShip and runPushPreflight must never auto-push a repo containing unlocked failing replay seeds or judge-check block tamperings",
+  "payload": {
+    "cmd": "ship",
+    "failingSeeds": 1,
+    "judgeBlocks": 1
+  },
+  "status": "locked",
+  "lockedTest": "scripts/dt.test.mjs#runPushPreflight",
+  "createdAt": "2026-12-21T02:17:20.308Z",
+  "lockedAt": "2026-12-21T02:17:20.364Z"
+}

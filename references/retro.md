@@ -37,11 +37,12 @@
 3. **「怎么样才能让自己实现 100 倍、10,000 倍的增长？」（锻造下一把母机杠杆）**
    - 跳出一次性手搓苦力活，我能从刚做完的项目里抽取出什么**自动巡航母机、跨项目飞轮积木或通用裁判底座**，让下一回同类任务的起步高度直接翻百倍、万倍？
 
-### 5. M4 无限自进化闭环（Infinite RSI · `/evolve`：越进化越短、越进化越硬）
-当用户说*“把这个新妙招存进纲领 / 这个错又犯了治一下 / 规则越写越长变笨了”*或调用 `/evolve`（`M4`）时，用 `dt.mjs evolve` 机械把关，拒绝把规则库堆成噪音垃圾场：
+### 5. M4 达尔文无限自进化闭环（Darwinian RSI · `/evolve`：评估 → 快照 → 改进 → 对决 → 保留或回滚）
+当用户说*“把这个新妙招存进纲领 / 这个错又犯了治一下 / 规则越写越长变笨了 / 给这个 skill 跑达尔文评分”*或调用 `/evolve`（`M4`）时，用 `dt.mjs evolve` 达尔文棘轮机械把关，拒绝把规则库堆成噪音垃圾场：
+0. **改前快照与改后棘轮对决（`snapshot` → 改进 → `eval` → `keep` / `rollback`）**：动手迭代任何 Skill 前先跑 `node <skill-dir>/scripts/dt.mjs evolve <target-skill-dir> snapshot "<标签>"` 留存基线；修改后立即跑 `dt.mjs evolve <target-skill-dir> eval` 执行 **9 维 SkillLens 可执行评分 + 黄金路由基准 100% 门禁 + 未补偿文字膨胀阻断**——若分数退步、基准挂掉或纯加文字未提硬护栏（返回 `ratchetDecision: "rollback"`），立即跑 `dt.mjs evolve <target-skill-dir> rollback` 一键原子回滚！
 1. **存妙招（`/evolve add` · 防噪三问入库）**：先跑 `node <skill-dir>/scripts/dt.mjs evolve <skill-dir> check "<候选规则>" --kind=add` 过三道铁门——**①去重**：是否复述代码或撞车现有规则？（撞车拒收）**②硬化优先**：能否写成受限 API、强类型、Lint、单测或 `dt.mjs` 脚本自动拦截？（能写代码绝不写文字）**③极简高阶判断**：确属不可化约的跨任务判断时，压缩为 **≤2 行（≤240 字）无歧义铁律**落入对应 `references/*.md`（严禁撑爆主路由预算），并跑 `dt.mjs evolve <dir> log "<摘要>" "<证据>" --kind=add --mech=prose` 记账。
-2. **治重犯（`/evolve correct` · 删软规则升硬结构）**：同一个坑连踩 ≥2 次 = **文字叮嘱已破产**！跑 `dt.mjs evolve <dir> check "<重犯问题>" --kind=correct` 揪出失效软规则，**严禁只把原文字加粗或加感叹号重复**——必须按第 3 节 **7 层确定性栈**至少下沉至 L1–L6 硬检查（受限 API / 强类型 / Lint或脚本门禁 / 属性测试 / 崩溃种子），实测真犯错必红灯阻断后，**删掉原失效软文字**并执行 `dt.mjs evolve <dir> log ... --kind=correct --mech=<architecture|type|lint|test|script>`。
-3. **消融瘦身（`/evolve prune` · 硬化率巡检）**：跑 `dt.mjs evolve <dir> status` 查看硬化率（`hardeningRatioPct`）；一旦触发 `proseBloatAlert: true`（纯文字规则占比 >40%）或感觉 Agent 因规则太长变迟钝，立即联动 [code-audit.md](./code-audit.md) 维度 E 执行 `/no-prose` 盲测消融，成片剃除无显著净增益的文字废话。
+2. **治重犯（`/evolve correct` · 删软规则升硬结构）**：同一个坑连踩 ≥2 次 = **文字叮嘱已破产**！跑 `dt.mjs evolve <dir> check "<重犯问题>" --kind=correct` 揪出失效软规则，**严禁只把原文字加粗或加感叹号重复**——必须按第 3 节 **7 层确定性栈**至少下沉至 L1–L6 硬检查（受限 API / 强类型 / 形式化不变量 / Lint或脚本门禁 / 属性测试 / 崩溃种子），实测真犯错必红灯阻断后，**删掉原失效软文字**并执行 `dt.mjs evolve <dir> log ... --kind=correct --mech=<architecture|type|lint|test|script>`。
+3. **消融瘦身（`/evolve prune` · 硬化率巡检）**：跑 `dt.mjs evolve <dir> status` 查看硬化率（`hardeningRatioPct`）；一旦触发 `proseBloatAlert: true`（纯文字规则占比 >40%）或感觉 Agent 因规则太长变迟钝，先 `evolve snapshot` 再联动 [code-audit.md](./code-audit.md) 维度 E 执行 `/no-prose` 盲测消融，成片剃除无显著净增益的文字废话并用 `evolve eval` 验证不掉分。
 
 ---
 

@@ -1,6 +1,6 @@
 # 工程 27 条原则速查卡（Principle Steering）
 
-源自 `@poteto`（Lauren Tan / `pstack`）与 Addy Osmani（Claude Code 团队《Your Ambition is your Agent's Bottleneck》）工程原则体系。支持**按需点名速控**：无需写长段提示词，直接点名原则（中文或英文原名）即可作为本次决策与评审的硬标尺；**平时不预加载，仅在点名原则或做全原则体检时按需读取**。
+源自 `@poteto`（Lauren Tan）与 Addy Osmani 工程原则体系。**按需点名速控**：点名中英文原则名即可作为当前决策与评审硬标尺；**平时不预加载，仅在点名或全原则体检时单读**。
 
 ---
 

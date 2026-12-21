@@ -1,0 +1,12 @@
+{
+  "id": "walkfiles-excludes-snapshots",
+  "name": "walkfiles-excludes-snapshots",
+  "invariant": "walkFiles must exclude .deep-think/snapshots so Darwinian snapshots never double-count prose bytes or break post-rollback eval",
+  "payload": {
+    "action": "evolve rollback"
+  },
+  "status": "locked",
+  "lockedTest": "scripts/dt.test.mjs#Darwinian",
+  "createdAt": "2026-12-21T02:20:26.306Z",
+  "lockedAt": "2026-12-21T02:20:26.361Z"
+}

@@ -1,0 +1,234 @@
+[
+  {
+    "id": "m1-colloquial-forge",
+    "input": "先别改代码，帮我把这段大白话打磨成高水平 Prompt：做一个自动归档发票的脚本",
+    "expect": {
+      "mode": "M1",
+      "state": "explore",
+      "branches": ["align"],
+      "readRefs": ["references/align.md"]
+    }
+  },
+  {
+    "id": "m1-explicit-cmd",
+    "input": "/deep-think M1 我想做个浏览器书签去重插件",
+    "expect": {
+      "mode": "M1",
+      "state": "explore",
+      "branches": ["align"],
+      "readRefs": ["references/align.md"]
+    }
+  },
+  {
+    "id": "m1-reply-v2-handoff",
+    "input": "版2",
+    "expect": {
+      "mode": "M3",
+      "state": "execute",
+      "branches": ["spike", "red-team"]
+    }
+  },
+  {
+    "id": "m2-reframe-stuck",
+    "input": "思路卡死了，现在的方案太普通像行活，帮我跨学科破界打开思路",
+    "expect": {
+      "mode": "M2",
+      "state": "explore",
+      "branches": ["challenge", "align"]
+    }
+  },
+  {
+    "id": "m2-two-person-startup",
+    "input": "假设今天刚成立的两人创业公司来抢客户，怎么彻底颠覆重做这套流程？",
+    "expect": {
+      "mode": "M2",
+      "state": "explore",
+      "branches": ["challenge", "align"]
+    }
+  },
+  {
+    "id": "challenge-repeat-bug-execute",
+    "input": "这个并发扣费 Bug 连改两次还是没好，提速数字也是真的假的？直接帮我实证排查修掉",
+    "expect": {
+      "state": "execute",
+      "branches": ["challenge", "red-team"]
+    }
+  },
+  {
+    "id": "m3-native-pipeline",
+    "input": "用原生流程做一套高并发订单状态机，跑暴徒压测锁死崩溃种子",
+    "expect": {
+      "mode": "M3",
+      "state": "execute",
+      "branches": ["spike", "red-team"]
+    }
+  },
+  {
+    "id": "spike-arena-graft",
+    "input": "帮我做几个不同方案的原型挑一挑，再把淘汰败者的优点嫁接进去",
+    "expect": {
+      "state": "explore",
+      "branches": ["spike"]
+    }
+  },
+  {
+    "id": "ui-taste-with-spike-and-ga",
+    "input": "帮我做个前端界面，照这个网站的感觉做，把美感放大 100 倍，先出两版视觉原型挑挑",
+    "expect": {
+      "state": "explore",
+      "branches": ["ui-taste", "spike"],
+      "gaOffloadRecommended": true,
+      "gaProfile": "ui"
+    }
+  },
+  {
+    "id": "ui-taste-direct-polish",
+    "input": "这个后台页面有点丑、太廉价了，直接按暖纸贴纸风帮我改好看",
+    "expect": {
+      "state": "execute",
+      "branches": ["ui-taste"],
+      "forbidBranches": ["challenge"]
+    }
+  },
+  {
+    "id": "cruise-overnight",
+    "input": "我去睡了，你自己摸索把这批待办跑通为止，明早给我一页晨报",
+    "expect": {
+      "mode": "M3",
+      "state": "execute",
+      "branches": ["cruise", "red-team"]
+    }
+  },
+  {
+    "id": "m4-evolve-add",
+    "input": "把这个刚验证过的防泄密妙招存进纲领",
+    "expect": {
+      "mode": "M4",
+      "state": "execute",
+      "branches": ["retro", "code-audit"],
+      "evolveAction": "add"
+    }
+  },
+  {
+    "id": "m4-evolve-correct",
+    "input": "这个空 catch 吞错的毛病又犯了，治一下焊死",
+    "expect": {
+      "mode": "M4",
+      "state": "execute",
+      "branches": ["retro", "code-audit"],
+      "evolveAction": "correct"
+    }
+  },
+  {
+    "id": "m4-evolve-prune",
+    "input": "规则越写越长感觉 Agent 变笨了，全面消融瘦身一下",
+    "expect": {
+      "mode": "M4",
+      "state": "execute",
+      "branches": ["retro", "code-audit"],
+      "evolveAction": "prune"
+    }
+  },
+  {
+    "id": "m4-evolve-eval",
+    "input": "帮我给这个 skill 跑一次达尔文评分和回归基准测试",
+    "expect": {
+      "mode": "M4",
+      "state": "execute",
+      "branches": ["retro", "code-audit"],
+      "evolveAction": "eval"
+    }
+  },
+  {
+    "id": "m5-zpd-article",
+    "input": "今天给我写一篇拓展认知的文章，讲讲控制论或博弈论",
+    "expect": {
+      "mode": "M5",
+      "state": "execute",
+      "branches": ["zpd"],
+      "readRefs": ["references/zpd.md"]
+    }
+  },
+  {
+    "id": "m5-zpd-rate-easy",
+    "input": "/deep-think M5 1 太浅了，下次上点强度",
+    "expect": {
+      "mode": "M5",
+      "state": "execute",
+      "branches": ["zpd"],
+      "zpdAction": "rate",
+      "zpdFeedback": "easy"
+    }
+  },
+  {
+    "id": "align-divide-by-30",
+    "input": "这大项目一直拖着三个月了，怎么三天搞定、把积压待办全清了？",
+    "expect": {
+      "state": "explore",
+      "branches": ["align"]
+    }
+  },
+  {
+    "id": "anti-jump-start-mixed-signal",
+    "input": "我还没想好要不要换数据库架构，你先看看怎么弄，当然如果你觉得合适也可以提前做好",
+    "expect": {
+      "state": "explore",
+      "antiJumpStartTriggered": true
+    }
+  },
+  {
+    "id": "red-team-cross-machine-verify",
+    "input": "离开局域网换台新机器还能稳用吗？帮我按状态图和隐式不变量严苛验收下",
+    "expect": {
+      "branches": ["red-team"]
+    }
+  },
+  {
+    "id": "code-audit-sunset-halve",
+    "input": "给这个老仓库做个代码体检，清掉过期 @sunset 僵尸实验并删掉一半冗余死代码",
+    "expect": {
+      "branches": ["code-audit"]
+    }
+  },
+  {
+    "id": "principles-named-steering",
+    "input": "请按 Explain the Number 和 Scale Ambition to Verified Output 原则核查这份跑分报告",
+    "expect": {
+      "mustIncludeRef": "references/principles.md"
+    }
+  },
+  {
+    "id": "ga-offload-image-and-code",
+    "input": "/deep-think 帮我生成一张 2048px 架构封面海报，再把一键部署脚本硬化好",
+    "expect": {
+      "gaOffloadRecommended": true,
+      "gaProfile": "image"
+    }
+  },
+  {
+    "id": "ignore-trivial-copy-edit",
+    "input": "把登录按钮的文案从登录改成立即进入",
+    "expect": {
+      "mode": "ignore",
+      "state": "silent",
+      "readRefs": []
+    }
+  },
+  {
+    "id": "ignore-trivial-factual-qa",
+    "input": "node -v 怎么查看当前版本？",
+    "expect": {
+      "mode": "ignore",
+      "state": "silent",
+      "readRefs": []
+    }
+  },
+  {
+    "id": "explicit-never-ignores",
+    "input": "/deep-think 把登录流程重构成单键免密闭环并实测验绿",
+    "expect": {
+      "forbidMode": "ignore",
+      "state": "execute"
+    }
+  }
+]

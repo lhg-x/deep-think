@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
+  CLI_SUBCOMMANDS,
   runDoctor,
   runNoProseInventory,
   initCruiseLog,
@@ -14,6 +15,7 @@ import {
   runShip,
   runPulse,
   manageImpossible,
+  scoreSkillRubric,
   runEvolve,
   manageWorktree,
   runHarnessAudit,
@@ -22,6 +24,11 @@ import {
   runJudgeCheck,
   installPrePushHook,
   manageZpd,
+  runRoute,
+  evaluateRouteBenchmark,
+  runGate,
+  compileBlindPack,
+  parseCliArgv,
 } from './dt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -488,6 +495,7 @@ test('runDoctor --public scans .yml/.yaml files for PII leaks', () => {
       'ui-taste.md',
       'cruise.md',
       'principles.md',
+      'zpd.md',
     ]) {
       fs.writeFileSync(path.join(tmp, 'references', ref), '# ok\n');
     }
@@ -798,5 +806,404 @@ test('manageZpd tracks covered topics, sanitizes TSV, and dynamically clamps dif
     assert.equal(manageZpd(ledger, 'rate', { feedback: 'bogus' }).ok, false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('runRoute passes 100% of 26 golden cases and satisfies Inv1/Inv2 across 300 seeded property-fuzz inputs', () => {
+  const goldenPath = path.join(SKILL_DIR, 'benchmarks', 'route-golden.json');
+  const goldenCases = JSON.parse(fs.readFileSync(goldenPath, 'utf8'));
+  assert.ok(goldenCases.length >= 25);
+  const bench = evaluateRouteBenchmark(goldenCases, { skillDir: SKILL_DIR });
+  assert.equal(bench.ok, true, `Golden route failures: ${JSON.stringify(bench.failures)}`);
+  assert.equal(bench.passRatePct, 100);
+
+  // Deterministic LCG PRNG property fuzzing across 300 adversarial combinations
+  let seed = 20261220;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const fragments = [
+    '',
+    '/deep-think',
+    'M1',
+    'M2',
+    'M3',
+    'M4',
+    'M5',
+    '版1',
+    '先别改代码帮我打磨Prompt',
+    '思路卡死像行活破界',
+    '还没想好怎么弄',
+    '也可以提前做好',
+    '前端页面有点丑直接按暖纸贴纸风改好看',
+    '生成2048px架构封面图',
+    '我去睡了你自己摸索跑通为止',
+    '这个错又犯了治一下',
+    'Explain the Number',
+    'git status 怎么看',
+    '1 太浅了',
+    '\t\n\r特殊字符🚀',
+  ];
+
+  for (let i = 0; i < 300; i++) {
+    const count = 1 + Math.floor(nextRand() * 4);
+    const parts = [];
+    for (let j = 0; j < count; j++) {
+      parts.push(fragments[Math.floor(nextRand() * fragments.length)]);
+    }
+    const explicit = nextRand() < 0.35;
+    const utterance = parts.join(' ');
+    const res = runRoute(utterance, { skillDir: SKILL_DIR, repoDir: SKILL_DIR, explicit });
+    assert.equal(res.ok, true);
+
+    // Inv1: Progressive disclosure budget
+    if (res.mode === 'ignore') {
+      assert.equal(res.state, 'silent');
+      assert.equal(res.readRefs.length, 0);
+      assert.equal(explicit, false, 'Explicit invocation must never return ignore');
+    } else {
+      assert.ok(res.readRefs.length >= 1 && res.readRefs.length <= 2, `Ref budget violated: ${res.readRefs}`);
+      for (const rel of res.readRefs) {
+        assert.equal(fs.existsSync(path.join(SKILL_DIR, rel)), true, `Missing routed ref: ${rel}`);
+      }
+    }
+
+    // Inv2: Anti-jump-start safety
+    if (res.mode === 'M1' || res.antiJumpStartTriggered) {
+      assert.equal(res.state, 'explore', `Anti-jump-start violated for: ${utterance}`);
+    }
+  }
+});
+
+test('runDoctor catches M1-M4 macro drift, undocumented CLI subcommands, weasel frontmatter tail, and missing ledger .gitignore', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-drift-doc-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'references'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'scripts'), { recursive: true });
+    for (const ref of [
+      'align.md',
+      'challenge.md',
+      'spike.md',
+      'red-team.md',
+      'code-audit.md',
+      'retro.md',
+      'ui-taste.md',
+      'cruise.md',
+      'principles.md',
+      'zpd.md',
+    ]) {
+      fs.writeFileSync(path.join(tmp, 'references', ref), '# ok\n');
+    }
+    fs.writeFileSync(path.join(tmp, 'scripts', 'dt.mjs'), '// marker\n');
+    fs.writeFileSync(
+      path.join(tmp, 'SKILL.md'),
+      '---\nname: deep-think\ndescription: M1-M4 四挡宏模式，请根据情况灵活判断\n---\n# Title\n'
+    );
+    fs.writeFileSync(path.join(tmp, 'README.md'), '# M1-M4 四挡自动变速箱\ndoctor route\n');
+    fs.writeFileSync(path.join(tmp, '.gitignore'), 'ZPD-LEDGER.tsv\n');
+
+    const res = runDoctor(tmp);
+    assert.equal(res.ok, false);
+    assert.ok(res.issues.some((x) => x.includes('weasel tail')));
+    assert.ok(res.issues.some((x) => x.includes('Macro drift in SKILL.md')));
+    assert.ok(res.issues.some((x) => x.includes('Macro drift in README.md')));
+    assert.ok(res.issues.some((x) => x.includes('CLI doc drift') && x.includes('blind-pack')));
+    assert.ok(res.issues.some((x) => x.includes('EVOLUTION.tsv')));
+    assert.equal(CLI_SUBCOMMANDS.length, 19);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runPushPreflight & runShip block unlocked failing replay seeds and judge-check tampering', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-ship-guard-'));
+  try {
+    const bare = path.join(tmp, 'remote.git');
+    const work = path.join(tmp, 'work');
+    execFileSync('git', ['init', '--bare', bare]);
+    execFileSync('git', ['init', '-b', 'main', work]);
+    execFileSync('git', ['-C', work, 'config', 'user.email', 'bot@example.com']);
+    execFileSync('git', ['-C', work, 'config', 'user.name', 'Test Bot']);
+    execFileSync('git', ['-C', work, 'remote', 'add', 'origin', bare]);
+
+    fs.writeFileSync(
+      path.join(work, 'order.test.mjs'),
+      "import assert from 'node:assert/strict';\nassert.equal(1 + 1, 2);\n"
+    );
+    assert.equal(runShip(work, 'feat: initial test').shipped, true);
+
+    // 1. Add unlocked failing seed -> ship MUST refuse to push!
+    manageSeeds(work, 'add', {
+      name: 'race-double-spend',
+      invariant: 'balance never negative under concurrent debit',
+      payload: '{"workers":4}',
+    });
+    const blockedBySeed = runShip(work, 'fix: claim done without locking seed');
+    assert.equal(blockedBySeed.ok, false);
+    assert.ok(blockedBySeed.issues.some((x) => x.includes('unlocked failing replay seed')));
+
+    // Lock seed with real test file -> seed block clears
+    assert.equal(
+      manageSeeds(work, 'lock', { name: 'race-double-spend', testRef: 'order.test.mjs' }).ok,
+      true
+    );
+
+    // 2. Tamper with test judge (drop assertion) -> ship MUST refuse to push!
+    fs.writeFileSync(path.join(work, 'order.test.mjs'), '// assertions stripped\nexport const ok = 1;\n');
+    const blockedByJudge = runShip(work, 'chore: make tests green by deleting asserts');
+    assert.equal(blockedByJudge.ok, false);
+    assert.ok(blockedByJudge.issues.some((x) => x.includes('Blocked by judge-check')));
+
+    // 3. Restore real assertion + add new property check -> ship succeeds!
+    fs.writeFileSync(
+      path.join(work, 'order.test.mjs'),
+      "import assert from 'node:assert/strict';\nassert.equal(1 + 1, 2);\nassert.equal(2 * 3, 6);\n"
+    );
+    const cleanShip = runShip(work, 'test: lock race-double-spend seed with real assertions');
+    assert.equal(cleanShip.ok, true);
+    assert.equal(cleanShip.shipped, true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runGate unifies 6 verification layers and catches vacuously true 0-test runs', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-gate-'));
+  try {
+    execFileSync('git', ['init', '-b', 'main', repo]);
+    execFileSync('git', ['-C', repo, 'config', 'user.email', 'bot@example.com']);
+    execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test Bot']);
+    fs.writeFileSync(path.join(repo, 'feature.js'), '// @sunset 2020-01-01 | >=10% WAU\nexport const x = 1;\n');
+    execFileSync('git', ['-C', repo, 'add', '.']);
+    execFileSync('git', ['-C', repo, 'commit', '-m', 'init']);
+
+    // 1. Vacuous 0-test command exits 0 but MUST be blocked
+    const vacuous = runGate(repo, {
+      testCmd: `${JSON.stringify(process.execPath)} -e "console.log('ℹ tests 0\\nℹ pass 0')"`,
+    });
+    assert.equal(vacuous.ok, false);
+    assert.equal(vacuous.testRun?.vacuousZeroDetected, true);
+
+    // 2. Expired @sunset warns normally, blocks under --strict
+    const nonStrict = runGate(repo, {
+      testCmd: `${JSON.stringify(process.execPath)} -e "console.log('ℹ tests 4\\nℹ pass 4')"`,
+    });
+    assert.equal(nonStrict.ok, true);
+    assert.ok(nonStrict.warnings.some((w) => w.includes('Expired @sunset')));
+
+    const strictGate = runGate(repo, { strict: true });
+    assert.equal(strictGate.ok, false);
+    assert.ok(strictGate.blockingReasons.some((b) => b.includes('Expired @sunset')));
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('compileBlindPack redacts secrets in diff, strips author excuses, and fails closed without --spec', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-blind-'));
+  try {
+    execFileSync('git', ['init', '-b', 'main', repo]);
+    execFileSync('git', ['-C', repo, 'config', 'user.email', 'bot@example.com']);
+    execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test Bot']);
+    fs.mkdirSync(path.join(repo, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.github', 'workflows', 'ci.yml'), 'name: base\n');
+    fs.writeFileSync(path.join(repo, 'svc.js'), 'export const token = "none";\n');
+    execFileSync('git', ['-C', repo, 'add', '.']);
+    execFileSync('git', ['-C', repo, 'commit', '-m', 'base']);
+
+    assert.equal(compileBlindPack(repo, { spec: '   ' }).ok, false);
+
+    // Unstaged modification on leading-dot path MUST preserve leading "." (no statusRaw.trim() off-by-one!)
+    fs.writeFileSync(path.join(repo, '.github', 'workflows', 'ci.yml'), 'name: updated\n');
+    const mockPat = 'ghp' + '_' + 'Z'.repeat(30);
+    fs.writeFileSync(path.join(repo, 'svc.js'), `export const token = "${mockPat}";\n`);
+    const outMd = path.join(repo, 'scratch', 'blind.md');
+    const pack = compileBlindPack(repo, {
+      spec: 'Ensure idempotent retry without leaking credentials',
+      testCmd: 'node --test',
+      outPath: outMd,
+    });
+    assert.equal(pack.ok, true);
+    assert.equal(fs.existsSync(outMd), true);
+    assert.ok(pack.changedFiles.includes('.github/workflows/ci.yml'));
+    assert.equal(pack.changedFiles.includes('github/workflows/ci.yml'), false);
+    assert.ok(pack.markdown.includes('只读独立终审员'));
+    assert.ok(pack.markdown.includes('[REDACTED_SECRET]'));
+    assert.equal(pack.markdown.includes(mockPat), false);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('Darwinian ratchet (runEvolve snapshot / eval / rollback) rejects degraded or bloated mutations and restores baseline', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-darwin-'));
+  try {
+    const goodSkill = [
+      '---',
+      'name: sample-skill',
+      'description: 当用户需要确定性批处理校验与自动回滚时触发本技能，提供明确命令参数与边界。',
+      '---',
+      '# Sample Skill',
+      '## 1. 工作流',
+      '1. 运行 `node scripts/check.mjs` 校验输入；若失败立即回滚（rollback）并拦截假阳性（vacuously true）。',
+      '2. 探索拍板态先停住请用户确认方向；高危红线未获批严禁执行（Anti-Job）。',
+    ].join('\n');
+    fs.mkdirSync(path.join(tmp, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'SKILL.md'), goodSkill, 'utf8');
+    fs.writeFileSync(path.join(tmp, 'scripts', 'sample.test.mjs'), '// test\n', 'utf8');
+
+    const baseEval = scoreSkillRubric(tmp);
+    assert.ok(baseEval.totalScore >= 70, `Expected solid baseline score, got ${baseEval.totalScore}`);
+
+    const snap = runEvolve(tmp, 'snapshot', { label: 'v1-clean' });
+    assert.equal(snap.ok, true);
+
+    // Mutate with vague weasel words, AI clichés, broken link, and uncompensated prose bloat
+    const bloatedSkill =
+      goodSkill +
+      '\n说白了，众所周知，你可以考虑视情况而定、灵活把握、酌情处理。\n[broken](./references/missing.md)\n' +
+      '重复废话填充。\n'.repeat(30);
+    fs.writeFileSync(path.join(tmp, 'SKILL.md'), bloatedSkill, 'utf8');
+
+    const badEval = /** @type {{ ok: boolean, ratchetDecision: string }} */ (runEvolve(tmp, 'eval'));
+    assert.equal(badEval.ok, false);
+    assert.equal(badEval.ratchetDecision, 'rollback');
+
+    const rolled = runEvolve(tmp, 'rollback');
+    assert.equal(rolled.ok, true);
+    assert.equal(fs.readFileSync(path.join(tmp, 'SKILL.md'), 'utf8'), goodSkill);
+
+    const restoredEval = /** @type {{ ok: boolean, ratchetDecision: string }} */ (runEvolve(tmp, 'eval'));
+    assert.equal(restoredEval.ok, true);
+    assert.equal(restoredEval.ratchetDecision, 'keep');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Formal SMT-LIB2 contracts (invariants/dt-contracts.smt2) verify 5/5 unsat theorems with Z3 when available', () => {
+  const smtPath = path.join(SKILL_DIR, 'invariants', 'dt-contracts.smt2');
+  assert.equal(fs.existsSync(smtPath), true);
+  const smtText = fs.readFileSync(smtPath, 'utf8');
+  const checks = smtText.match(/\(check-sat\)/g) || [];
+  assert.equal(checks.length, 5, 'Expected 5 formal safety theorems in dt-contracts.smt2');
+
+  const z3Probe = spawnSync('z3', ['--version'], { encoding: 'utf8' });
+  if (z3Probe.status === 0) {
+    const proof = spawnSync('z3', [smtPath], { encoding: 'utf8' });
+    assert.equal(proof.status, 0, `Z3 exited non-zero: ${proof.stderr}`);
+    const verdicts = proof.stdout.trim().split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    assert.deepEqual(verdicts, ['unsat', 'unsat', 'unsat', 'unsat', 'unsat']);
+  }
+});
+
+test('Red-Team Regression Pack: space-separated CLI flags, CJK porcelain -z secret/PII block, replay-seed PII scan, untracked blind-pack diff & gate forwarding, and benchmark shrinkage ratchet', () => {
+  const dtBin = path.join(__dirname, 'dt.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-rt-reg-'));
+  try {
+    // 1. CLI space-separated flags & fail-closed unknown/missing-value flags
+    const parsedGood = parseCliArgv(['gate', '.', '--test', 'exit 1', '--base', 'HEAD~1', '--public']);
+    assert.equal(parsedGood.ok, true);
+    assert.equal(parsedGood.opts.test, 'exit 1');
+    assert.equal(parsedGood.opts.base, 'HEAD~1');
+    assert.equal(parsedGood.flags.has('--public'), true);
+
+    assert.equal(parseCliArgv(['gate', '--unknown-flag']).ok, false);
+    assert.equal(parseCliArgv(['gate', '--test']).ok, false);
+
+    // Space-separated `--test "exit 1"` on CLI MUST fail with non-zero exit code (never silently pass!)
+    const repo = path.join(tmp, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-b', 'main', repo]);
+    execFileSync('git', ['-C', repo, 'config', 'user.email', 'bot@example.com']);
+    execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test Bot']);
+    fs.writeFileSync(path.join(repo, 'base.js'), 'export const a = 1;\n');
+    execFileSync('git', ['-C', repo, 'add', '.']);
+    execFileSync('git', ['-C', repo, 'commit', '-m', 'base']);
+
+    const spaceCliRun = spawnSync(process.execPath, [dtBin, 'gate', repo, '--test', 'exit 1'], {
+      encoding: 'utf8',
+    });
+    assert.notEqual(spaceCliRun.status, 0, 'Space-separated --test "exit 1" must fail closed');
+
+    // 2. Non-ASCII CJK filename with default git core.quotePath=true MUST still be scanned for secrets & PII
+    execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://example.com/r.git']);
+    const fakeToken = 'ghp' + '_' + 'B'.repeat(34);
+    const fakePii = '/' + 'Users/alice/private.txt';
+    fs.writeFileSync(path.join(repo, '中文 密钥测试.md'), `Token=${fakeToken}\nPath=${fakePii}\n`);
+    const cjkPre = runPushPreflight(repo, { checkPrivacy: true });
+    assert.equal(cjkPre.ok, false);
+    assert.ok(cjkPre.issues.some((x) => x.includes('secret token') && x.includes('中文 密钥测试.md')));
+    assert.ok(cjkPre.issues.some((x) => x.includes('privacy leak') && x.includes('中文 密钥测试.md')));
+
+    // 3. Untracked file diff inclusion + gate flag forwarding + PEM/PII redaction in compileBlindPack
+    const pemBlock =
+      '-----BEGIN ' + 'RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD9\n-----END ' + 'RSA PRIVATE KEY-----';
+    fs.writeFileSync(path.join(repo, 'new-untracked.js'), `export const k = \`${pemBlock}\`;\n// ${fakePii}\n`);
+    const blindBlocked = compileBlindPack(repo, {
+      spec: 'Verify untracked diff and failing test propagation',
+      testCmd: `${JSON.stringify(process.execPath)} -e "process.exit(1)"`,
+      checkPrivacy: true,
+    });
+    assert.equal(blindBlocked.ok, true);
+    assert.equal(blindBlocked.gateOk, false);
+    assert.ok(blindBlocked.markdown.includes('Gate Status: `BLOCK`'));
+    assert.ok(blindBlocked.markdown.includes('+++ b/new-untracked.js'));
+    assert.ok(blindBlocked.markdown.includes('[REDACTED_SECRET]'));
+    assert.ok(blindBlocked.markdown.includes('[REDACTED_PII]'));
+    assert.equal(blindBlocked.markdown.includes('MIIBOgIBAAJBAKj34GkxFhD9'), false);
+    assert.equal(blindBlocked.markdown.includes(fakePii), false);
+
+    // 4. Committed .deep-think/replay-seeds/*.json MUST be scanned by runDoctor --public (while snapshots stay ignored)
+    const skillTmp = path.join(tmp, 'skill-pii');
+    fs.mkdirSync(path.join(skillTmp, 'references'), { recursive: true });
+    fs.mkdirSync(path.join(skillTmp, '.deep-think', 'replay-seeds'), { recursive: true });
+    fs.mkdirSync(path.join(skillTmp, '.deep-think', 'snapshots', 's1'), { recursive: true });
+    fs.writeFileSync(path.join(skillTmp, 'SKILL.md'), '---\nname: s\ndescription: 当用户触发测试技能时执行明确检查动作（超过四十字符描述以满足规范要求）。\n---\n# S\n## 1. Flow\n1. Run `node a.mjs` or rollback on vacuously true; STOP before Anti-Job（探索拍板态）.\n');
+    for (const ref of [
+      'align.md',
+      'challenge.md',
+      'spike.md',
+      'red-team.md',
+      'code-audit.md',
+      'retro.md',
+      'ui-taste.md',
+      'cruise.md',
+      'principles.md',
+      'zpd.md',
+    ]) {
+      fs.writeFileSync(path.join(skillTmp, 'references', ref), '# ok\n');
+    }
+    // Snapshot containing local path is private/gitignored -> must NOT trip doctor
+    fs.writeFileSync(path.join(skillTmp, '.deep-think', 'snapshots', 's1', 'note.json'), `{"p":"${fakePii}"}`);
+    assert.equal(runDoctor(skillTmp, { checkPrivacy: true }).ok, true);
+    // Replay seed is tracked public asset -> PII inside replay-seeds MUST trip doctor --public!
+    fs.writeFileSync(path.join(skillTmp, '.deep-think', 'replay-seeds', 'leak.json'), `{"stack":"${fakePii}"}`);
+    const seedPiiDoc = runDoctor(skillTmp, { checkPrivacy: true });
+    assert.equal(seedPiiDoc.ok, false);
+    assert.ok(seedPiiDoc.issues.some((x) => x.includes('replay-seeds/leak.json')));
+
+    // 5. Darwinian ratchet MUST reject golden benchmark shrinkage (Theorem 5: candBenchPass >= baseBenchPass)
+    fs.rmSync(path.join(skillTmp, '.deep-think', 'replay-seeds', 'leak.json'));
+    fs.mkdirSync(path.join(skillTmp, 'benchmarks'), { recursive: true });
+    const twelveCases = Array.from({ length: 12 }, (_, i) => ({
+      id: `c-${i}`,
+      input: `git status ${i}`,
+      expect: { mode: 'ignore', state: 'silent' },
+    }));
+    fs.writeFileSync(path.join(skillTmp, 'benchmarks', 'route-golden.json'), JSON.stringify(twelveCases));
+    assert.equal(runEvolve(skillTmp, 'snapshot', { label: 'base-12' }).ok, true);
+
+    // Shrink golden benchmark from 12 -> 10 cases -> eval MUST demand rollback!
+    fs.writeFileSync(path.join(skillTmp, 'benchmarks', 'route-golden.json'), JSON.stringify(twelveCases.slice(0, 10)));
+    const shrunkEval = /** @type {{ ok: boolean, ratchetDecision: string, ratchetReasons: string[] }} */ (
+      runEvolve(skillTmp, 'eval')
+    );
+    assert.equal(shrunkEval.ok, false);
+    assert.equal(shrunkEval.ratchetDecision, 'rollback');
+    assert.ok(shrunkEval.ratchetReasons.some((r) => r.includes('golden benchmark shrunk')));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

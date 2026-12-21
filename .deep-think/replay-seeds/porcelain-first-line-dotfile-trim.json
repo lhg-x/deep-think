@@ -1,0 +1,12 @@
+{
+  "id": "porcelain-first-line-dotfile-trim",
+  "name": "porcelain-first-line-dotfile-trim",
+  "invariant": "git status --porcelain parser must never call statusRaw.trim() before splitting lines or it strips column-0 space and eats leading dot of .github/*",
+  "payload": {
+    "file": ".github/workflows/ci.yml"
+  },
+  "status": "locked",
+  "lockedTest": "scripts/dt.test.mjs#compileBlindPack",
+  "createdAt": "2026-12-21T02:22:05.573Z",
+  "lockedAt": "2026-12-21T02:22:05.635Z"
+}

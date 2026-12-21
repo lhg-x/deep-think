@@ -19,8 +19,12 @@ jobs:
         run: |
           node --check scripts/dt.mjs
           node --check scripts/dt.test.mjs
-      - name: Skill doctor & privacy gate (L2)
+      - name: Skill doctor, drift & privacy gate (L2)
         run: node scripts/dt.mjs doctor . --public
+      - name: Golden colloquial router benchmark (L3/L6)
+        run: node scripts/dt.mjs route --benchmark
+      - name: Darwinian SkillLens rubric & ratchet eval (L6)
+        run: node scripts/dt.mjs evolve . eval
       - name: Anti-judge-tampering guard (L2/L6)
         run: |
           BASE_SHA="${{ github.event.pull_request.base.sha || github.event.before }}"

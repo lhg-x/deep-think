@@ -1,0 +1,16 @@
+{
+  "id": "cli-space-flags-and-porcelain-z",
+  "name": "cli-space-flags-and-porcelain-z",
+  "invariant": "CLI parser must never silently swallow space-separated --flag value pairs, and git porcelain parser must use -z NUL mode so CJK filenames never bypass secret/PII scans",
+  "payload": {
+    "flags": [
+      "--test",
+      "exit 1"
+    ],
+    "file": "中文.md"
+  },
+  "status": "locked",
+  "lockedTest": "scripts/dt.test.mjs#Red-Team",
+  "createdAt": "2026-12-21T02:35:12.516Z",
+  "lockedAt": "2026-12-21T02:35:12.571Z"
+}

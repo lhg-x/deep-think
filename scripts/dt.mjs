@@ -1,33 +1,58 @@
 #!/usr/bin/env node
 /**
- * dt.mjs — Deterministic executable companion for /deep-think
+ * dt.mjs — Deterministic executable compiler & Darwinian ratchet for /deep-think
  * Replaces fragile prose reminders with 0-token mechanical checks:
- *   1. doctor [skill-dir]          Verify SKILL.md budget, links, branch completeness & PII safety
- *   2. no-prose [repo-dir]         Inventory agent-facing prose bytes & existing mechanical enforcers
- *   3. cruise-init <tsv> [goal]    Initialize canonical TSV decision trail (/show-me-your-work)
- *   4. ecosystem [registry-json]   Print compact local app/port capabilities for flywheel reuse
- *   5. push-check [repo] [--public] Mechanical secret/PII/doctor preflight before auto-pushing
- *   6. ship <repo> <msg> [--public] Zero-prompt commit + normal git push after passing preflight
- *   7. pulse [repo] [--days=30]     Revert-rate slop detector + @sunset Kill-Date zombie scanner
- *   8. impossible [repo] [action]   Manage IMPOSSIBLE.md capability-boundary calibration ledger
- *   9. evolve [dir] <action> [...]  M4 Infinite RSI gate: 3-question anti-noise check & hardening ledger
- *  10. worktree [repo] <action>     M3 isolated git worktree sandbox (create / list / remove)
- *  11. harness [repo]               7-layer determinism ladder audit + anti-meta-factory slop alert
- *  12. seed [repo] <action> [...]   Deterministic crash replay-seed corpus (list / add / lock)
- *  13. fleet [registry-json]        Batch 7-layer harness + seed audit across all registered local projects
- *  14. judge-check [repo] [flags]   Anti-judge-tampering diff guard (--base=<ref> --head=<ref> --freeze-ui --no-new-deps --strict)
- *  15. install-hook [repo]          Install idempotent local git pre-push hook running judge-check
- *  16. zpd <ledger> <action> [...]  M5 Vygotsky ZPD daily learning ledger (init/status/log/rate)
+ *   1. route "<utterance>"         0-token colloquial intent compiler (M1-M5, explore/execute, <=2 refs, GA boundary)
+ *   2. doctor [skill-dir]          Verify SKILL.md budget, links, CLI/macro drift, ledger safety & PII gate
+ *   3. no-prose [repo-dir]         Inventory agent-facing prose bytes & existing mechanical enforcers
+ *   4. cruise-init <tsv> [goal]    Initialize canonical TSV decision trail (/show-me-your-work)
+ *   5. ecosystem [registry-json]   Print compact local app/port capabilities for flywheel reuse
+ *   6. push-check [repo] [--public] Mechanical secret/PII/seed-lock/judge-check/doctor preflight
+ *   7. ship <repo> <msg> [--public] Zero-prompt commit + normal git push after passing full preflight
+ *   8. pulse [repo] [--days=30]    Revert-rate slop detector + @sunset Kill-Date zombie scanner
+ *   9. impossible [repo] [action]  Manage IMPOSSIBLE.md capability-boundary calibration ledger
+ *  10. evolve [dir] <action> [...] M4 Darwinian RSI ratchet (check/log/status/eval/snapshot/rollback)
+ *  11. worktree [repo] <action>    M3 isolated git worktree sandbox (create / list / remove)
+ *  12. harness [repo]              7-layer determinism ladder audit + anti-meta-factory slop alert
+ *  13. seed [repo] <action> [...]  Deterministic crash replay-seed corpus (list / add / lock)
+ *  14. fleet [registry-json]       Batch 7-layer harness + seed audit across all registered local projects
+ *  15. judge-check [repo] [flags]  Anti-judge-tampering diff guard (--base=<ref> --head=<ref> --freeze-ui --no-new-deps --strict)
+ *  16. install-hook [repo]         Install idempotent local git pre-push hook running judge-check
+ *  17. zpd [ledger] <action> [...] M5 Vygotsky ZPD daily learning ledger (init/status/log/rate)
+ *  18. gate [repo] [flags]         Unified 6-layer quality gate (seeds + judge-check + doctor + pulse + secrets + live --test)
+ *  19. blind-pack [repo] [flags]   Compile zero-excuse blind verification packet (--spec=... [--test=...] [--base=HEAD])
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SKILL_DIR = path.resolve(__dirname, '..');
+
+export const CLI_SUBCOMMANDS = [
+  'route',
+  'doctor',
+  'no-prose',
+  'cruise-init',
+  'ecosystem',
+  'push-check',
+  'ship',
+  'pulse',
+  'impossible',
+  'evolve',
+  'worktree',
+  'harness',
+  'seed',
+  'fleet',
+  'judge-check',
+  'install-hook',
+  'zpd',
+  'gate',
+  'blind-pack',
+];
 
 const EXPECTED_REFS = [
   'align.md',
@@ -47,6 +72,7 @@ function walkFiles(dir, predicate, out = [], depth = 0) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (
       entry.name === '.git' ||
+      entry.name === 'snapshots' ||
       entry.name === 'node_modules' ||
       entry.name === 'dist' ||
       entry.name === '.next' ||
@@ -81,7 +107,7 @@ export function runDoctor(skillDir = DEFAULT_SKILL_DIR, { checkPrivacy = false }
   const issues = [];
   const skillPath = path.join(skillDir, 'SKILL.md');
   if (!fs.existsSync(skillPath)) {
-    return { ok: false, issues: [`Missing SKILL.md in ${skillDir}`] };
+    return { ok: false, skillLines: 0, mdCount: 0, issues: [`Missing SKILL.md in ${skillDir}`] };
   }
 
   const skillText = fs.readFileSync(skillPath, 'utf8');
@@ -116,14 +142,52 @@ export function runDoctor(skillDir = DEFAULT_SKILL_DIR, { checkPrivacy = false }
     }
   }
 
-  if (checkPrivacy) {
-    const codeFiles = walkFiles(skillDir, (_, name) =>
-      /\.(mjs|cjs|js|ts|json|sh|ya?ml)$/i.test(name)
-    );
-    for (const file of codeFiles) {
-      const hit = fs.readFileSync(file, 'utf8').match(buildPiiRegex('g'));
-      if (hit) {
-        issues.push(`Privacy leak in ${path.relative(skillDir, file)}: ${hit[0]}`);
+    if (checkPrivacy) {
+      const codeFiles = walkFiles(skillDir, (_, name) =>
+        /\.(mjs|cjs|js|ts|json|sh|ya?ml|smt2)$/i.test(name)
+      );
+      for (const file of codeFiles) {
+        const hit = fs.readFileSync(file, 'utf8').match(buildPiiRegex('g'));
+        if (hit) {
+          issues.push(`Privacy leak in ${path.relative(skillDir, file)}: ${hit[0]}`);
+        }
+      }
+    }
+
+  const dtScriptPath = path.join(skillDir, 'scripts', 'dt.mjs');
+  const readmePath = path.join(skillDir, 'README.md');
+  const zpdRefPath = path.join(skillDir, 'references', 'zpd.md');
+  const gitignorePath = path.join(skillDir, '.gitignore');
+
+  if (fs.existsSync(dtScriptPath)) {
+    const weaselTailRe = /(?:灵活应用|根据情况灵活判断|视情况而定|灵活把握)/u;
+    const fmMatch = skillText.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (fmMatch && weaselTailRe.test(fmMatch[1])) {
+      issues.push('SKILL.md frontmatter contains vague weasel tail (violates SkillLens actionable specificity)');
+    }
+    if (fs.existsSync(zpdRefPath)) {
+      const staleMacroRe = /M1[-–—~]M4|四挡(?:超级)?宏模式|四挡自动变速箱/u;
+      if (staleMacroRe.test(skillText)) {
+        issues.push('Macro drift in SKILL.md: references/zpd.md (M5) exists, but SKILL.md still claims M1-M4 / 四挡');
+      }
+      if (fs.existsSync(readmePath)) {
+        const readmeText = fs.readFileSync(readmePath, 'utf8');
+        if (staleMacroRe.test(readmeText)) {
+          issues.push('Macro drift in README.md: references/zpd.md (M5) exists, but README.md still claims M1-M4 / 四挡');
+        }
+        for (const sub of CLI_SUBCOMMANDS) {
+          if (!readmeText.includes(sub)) {
+            issues.push(`CLI doc drift: subcommand "${sub}" in scripts/dt.mjs is missing from README.md`);
+          }
+        }
+      }
+    }
+    if (fs.existsSync(gitignorePath)) {
+      const gi = fs.readFileSync(gitignorePath, 'utf8');
+      for (const ledger of ['ZPD-LEDGER.tsv', 'EVOLUTION.tsv']) {
+        if (!gi.includes(ledger)) {
+          issues.push(`Private ledger leak risk: ${ledger} must be listed in .gitignore`);
+        }
       }
     }
   }
@@ -266,6 +330,27 @@ function gitOut(root, args) {
   }).trim();
 }
 
+function listPorcelainEntriesZ(root) {
+  const raw = execFileSync('git', ['-C', root, 'status', '--porcelain', '-z', '-uall'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  const tokens = raw.split('\0');
+  const entries = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    if (!entry || entry.length < 4) continue;
+    const code = entry.slice(0, 2);
+    const file = entry.slice(3);
+    if (code.includes('R') || code.includes('C')) {
+      i += 1; // skip NUL-separated source path in -z porcelain mode
+    }
+    if (file) entries.push({ code, file });
+  }
+  return entries;
+}
+
 export function runPushPreflight(repoDir = process.cwd(), { checkPrivacy = false } = {}) {
   const root = path.resolve(repoDir);
   const issues = [];
@@ -306,18 +391,7 @@ export function runPushPreflight(repoDir = process.cwd(), { checkPrivacy = false
     }
   }
 
-  const statusRaw = execFileSync('git', ['-C', root, 'status', '--porcelain', '-uall'], {
-    encoding: 'utf8',
-  });
-  const changedFiles = [];
-  for (const line of statusRaw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const code = line.slice(0, 2);
-    let rel = line.slice(3).trim();
-    if (rel.includes(' -> ')) rel = rel.split(' -> ').pop().trim();
-    if (rel.startsWith('"') && rel.endsWith('"')) rel = rel.slice(1, -1);
-    changedFiles.push({ code, file: rel });
-  }
+  const changedFiles = listPorcelainEntriesZ(root);
 
   const forbiddenFileRe =
     /(^|\/)\.env(\.(?!example$|sample$|template$).+)?$|(^|\/)(id_rsa|id_ed25519|credentials\.json)$|\.(pem|key|p12)$/i;
@@ -362,6 +436,28 @@ export function runPushPreflight(repoDir = process.cwd(), { checkPrivacy = false
     if (!doc.ok) issues.push(...doc.issues);
   }
 
+  const seedCheck = manageSeeds(root, 'list');
+  if (!seedCheck.ok || (seedCheck.corruptFiles && seedCheck.corruptFiles.length > 0)) {
+    issues.push(
+      `Blocked corrupt replay-seed JSON in .deep-think/replay-seeds: ${(seedCheck.corruptFiles || []).map((c) => c.file).join(', ')}`
+    );
+  }
+  if ((seedCheck.failingCount || 0) > 0) {
+    issues.push(
+      `Blocked ${seedCheck.failingCount} unlocked failing replay seed(s): lock with a real regression/property test via dt.mjs seed lock before shipping`
+    );
+  }
+
+  const judgeRes = runJudgeCheck(root);
+  if (!judgeRes.ok && (judgeRes.blockCount || 0) > 0) {
+    const summary = judgeRes.findings
+      .filter((f) => f.severity === 'block')
+      .slice(0, 5)
+      .map((f) => `${f.category}@${f.file}:${f.line}`)
+      .join(', ');
+    issues.push(`Blocked by judge-check (${judgeRes.blockCount} tampering finding(s)): ${summary}`);
+  }
+
   return {
     ok: issues.length === 0,
     root,
@@ -393,7 +489,7 @@ export function runShip(repoDir, message, { checkPrivacy = false, dryRun = false
   return { ...pre, shipped: true, sha };
 }
 
-export function runPulse(repoDir = process.cwd(), { days = 30, nowIso } = {}) {
+export function runPulse(repoDir = process.cwd(), { days = 30, nowIso = '' } = {}) {
   const root = path.resolve(repoDir);
   const today = String(nowIso || new Date().toISOString()).slice(0, 10);
   let totalCommits = 0;
@@ -463,7 +559,7 @@ export function runPulse(repoDir = process.cwd(), { days = 30, nowIso } = {}) {
 export function manageImpossible(
   targetPath = process.cwd(),
   action = 'list',
-  { task = '', failedCheck = '', prompt = '', query = '', nowIso } = {}
+  { task = '', failedCheck = '', prompt = '', query = '', nowIso = '' } = {}
 ) {
   const resolved = path.resolve(targetPath);
   const file = resolved.endsWith('.md') ? resolved : path.join(resolved, 'IMPOSSIBLE.md');
@@ -532,14 +628,307 @@ function extractTokens(str) {
   return tokens;
 }
 
+export function scoreSkillRubric(skillDir = DEFAULT_SKILL_DIR) {
+  const root = path.resolve(skillDir);
+  const skillPath = path.join(root, 'SKILL.md');
+  if (!fs.existsSync(skillPath)) {
+    return {
+      ok: false,
+      root,
+      totalScore: 0,
+      skillLines: 0,
+      proseBytes: 0,
+      determinismScore: 0,
+      coreHardCovered: 0,
+      routeBenchmark: null,
+      dimensions: {},
+      issues: [`Missing SKILL.md in ${root}`],
+    };
+  }
+  const text = fs.readFileSync(skillPath, 'utf8');
+  const lines = text.split(/\r?\n/);
+
+  // 1. Frontmatter quality (7 pts)
+  let fmScore = 0;
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (fm) {
+    const fmBody = fm[1];
+    const hasName = /^name:\s*\S+/m.test(fmBody);
+    const descMatch = fmBody.match(/description:[\s>-]*([\s\S]+)/);
+    const descLen = descMatch ? descMatch[1].trim().length : 0;
+    const hasWeaselTail = /(?:灵活应用|根据情况灵活判断|视情况而定)/u.test(fmBody);
+    if (hasName) fmScore += 2;
+    if (descLen >= 40 && descLen <= 1024) fmScore += 3;
+    if (!hasWeaselTail && /(?:当用户|Use when|触发)/iu.test(fmBody)) fmScore += 2;
+  }
+
+  // 2. Workflow clarity (12 pts)
+  let wfScore = 0;
+  if (/^##\s+/m.test(text)) wfScore += 4;
+  if (/^\d+\.\s+/m.test(text) || /\|\s*:?---/m.test(text)) wfScore += 4;
+  if (/(?:dt\.mjs|node\s+|scripts\/|references\/)/i.test(text)) wfScore += 4;
+
+  // 3. Failure-mode & recovery encoding (12 pts — SkillLens meta-skill dim)
+  const allMdFiles = walkFiles(root, (_, n) => n.endsWith('.md') && n !== 'README.md');
+  const combinedCorpus = allMdFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  let failScore = 0;
+  const failureSignals = [
+    /(?:失败|挂了|连改两次|连挂两次|报错|崩溃|异常|退化)/u,
+    /(?:回滚|回退|降级|止损|熔断|绕行|fallback|rollback|revert)/iu,
+    /(?:假阳性|vacuously true|空跑|改裁判|篡改)/iu,
+  ];
+  for (const re of failureSignals) {
+    if (re.test(combinedCorpus)) failScore += 4;
+  }
+
+  // 4. Explicit checkpoints & red-line stops (6 pts)
+  let cpScore = 0;
+  if (/(?:必问|拍板|停住|物理停手|高危红线|STOP|CHECKPOINT)/u.test(text)) cpScore += 4;
+  if (/(?:探索拍板态|未获批严禁|确认方向)/u.test(text)) cpScore += 2;
+
+  // 5. Actionable specificity minus weasel-word penalty (18 pts)
+  const weaselMatches =
+    text.match(/(?:可以考虑|视情况而定|灵活把握|酌情处理|尽量注意|根据情况判断)/gu) || [];
+  let specScore = 18 - Math.min(12, weaselMatches.length * 3);
+  if (!/`[^`]+`/.test(text)) specScore = Math.max(0, specScore - 8);
+
+  // 6. Resource integrity (8 pts)
+  const linkRe = /\]\((\.\/[^)#]+|references\/[^)#]+|scripts\/[^)#]+)\)/g;
+  let brokenLinks = 0;
+  let totalLinks = 0;
+  for (const f of allMdFiles) {
+    const c = fs.readFileSync(f, 'utf8');
+    let m;
+    linkRe.lastIndex = 0;
+    while ((m = linkRe.exec(c)) !== null) {
+      totalLinks += 1;
+      if (!fs.existsSync(path.resolve(path.dirname(f), m[1]))) brokenLinks += 1;
+    }
+  }
+  const resScore = brokenLinks === 0 ? (totalLinks > 0 ? 8 : 6) : Math.max(0, 8 - brokenLinks * 4);
+
+  // 7. Conciseness, context budget & anti-slop (12 pts)
+  const clicheHits = text.match(/(?:说白了|换句话说|众所周知|不言而喻|总而言之)/gu) || [];
+  let conciseScore = lines.length <= 65 ? 10 : lines.length <= 120 ? 6 : 2;
+  conciseScore = Math.max(0, conciseScore + 2 - clicheHits.length * 2);
+  if (conciseScore > 12) conciseScore = 12;
+
+  // 8. Empirical verification assets: golden prompts + automated tests (19 pts)
+  let empScore = 0;
+  const goldenPath = path.join(root, 'benchmarks', 'route-golden.json');
+  const altPromptsPath = path.join(root, 'test-prompts.json');
+  let routeBenchmark = null;
+  if (fs.existsSync(goldenPath)) {
+    const cases = JSON.parse(fs.readFileSync(goldenPath, 'utf8'));
+    const bench = evaluateRouteBenchmark(cases, { skillDir: root });
+    routeBenchmark = bench;
+    if (bench.total >= 10 && bench.failed === 0) empScore += 10;
+    else if (bench.total > 0) empScore += Math.round((bench.passed / bench.total) * 7);
+  } else if (fs.existsSync(altPromptsPath)) {
+    empScore += 6;
+  }
+  const testFiles = walkFiles(root, (_, n) => /\.(test|spec)\.(mjs|cjs|js|ts|py)$/.test(n));
+  if (testFiles.length > 0) empScore += 9;
+
+  // 9. Meta-skill Anti-Job blacklist & runtime neutrality (6 pts)
+  let metaScore = 0;
+  if (/(?:严禁|禁写|排除与分流边界|Anti-Job|不要做)/iu.test(text)) metaScore += 3;
+  const lockInRe = /(?:Claude Code only|Cursor only|仅限\s*Claude Code|只能在\s*Cursor)/iu;
+  if (!lockInRe.test(text)) metaScore += 3;
+
+  const dimensions = {
+    frontmatter: fmScore,
+    workflowClarity: wfScore,
+    failureModes: failScore,
+    checkpoints: cpScore,
+    actionableSpecificity: specScore,
+    resourceIntegrity: resScore,
+    concisenessAndAntiSlop: conciseScore,
+    empiricalVerification: empScore,
+    antiJobAndNeutrality: metaScore,
+  };
+  const totalScore = Object.values(dimensions).reduce((a, b) => a + b, 0);
+  const proseInv = runNoProseInventory(root);
+  const harness = runHarnessAudit(root);
+
+  return {
+    ok: brokenLinks === 0 && (!routeBenchmark || routeBenchmark.failed === 0),
+    root,
+    totalScore,
+    skillLines: lines.length,
+    proseBytes: proseInv.totalBytes,
+    determinismScore: harness.determinismScore ?? 0,
+    coreHardCovered: harness.coreHardCovered ?? 0,
+    routeBenchmark,
+    dimensions,
+  };
+}
+
+function copyEntryRecursive(src, dest) {
+  const st = fs.statSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const entry of fs.readdirSync(src)) {
+      if (entry === '.git' || entry === 'node_modules' || entry === 'snapshots') continue;
+      copyEntryRecursive(path.join(src, entry), path.join(dest, entry));
+    }
+  } else if (st.isFile()) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(src, dest);
+  }
+}
+
 export function runEvolve(
   targetDir = DEFAULT_SKILL_DIR,
   action = 'status',
-  { candidate = '', kind = 'add', mechanism = 'test', summary = '', evidence = '' } = {}
+  { candidate = '', kind = 'add', mechanism = 'test', summary = '', evidence = '', label = '', testCmd = '' } = {}
 ) {
   const root = path.resolve(targetDir);
   const ledgerPath = path.join(root, 'EVOLUTION.tsv');
+  const snapshotsDir = path.join(root, '.deep-think', 'snapshots');
+  const snapshotAssets = ['SKILL.md', 'README.md', 'tsconfig.json', 'references', 'scripts', 'benchmarks', 'invariants'];
   const validMechs = new Set(['architecture', 'type', 'lint', 'test', 'script', 'prose']);
+
+  if (action === 'eval') {
+    const doc = fs.existsSync(path.join(root, 'references', 'cruise.md'))
+      ? runDoctor(root, { checkPrivacy: false })
+      : { ok: fs.existsSync(path.join(root, 'SKILL.md')), issues: [] };
+    const rubric = scoreSkillRubric(root);
+    let latestSnapshot = null;
+    if (fs.existsSync(snapshotsDir)) {
+      const snaps = fs
+        .readdirSync(snapshotsDir)
+        .filter((d) => fs.existsSync(path.join(snapshotsDir, d, 'manifest.json')))
+        .sort();
+      if (snaps.length > 0) {
+        const parsed = readJsonObjectSafe(path.join(snapshotsDir, snaps[snaps.length - 1], 'manifest.json'));
+        if (parsed.ok) latestSnapshot = parsed.data;
+      }
+    }
+    let ratchetDecision = 'keep';
+    const ratchetReasons = [];
+    if (!doc.ok) {
+      ratchetDecision = 'rollback';
+      ratchetReasons.push(`doctor failed: ${doc.issues.join('; ')}`);
+    }
+    if (!rubric.ok) {
+      ratchetDecision = 'rollback';
+      ratchetReasons.push('rubric or golden route benchmark failed');
+    }
+    let testRun = null;
+    if (String(testCmd || '').trim()) {
+      const gateTest = runGate(root, { testCmd });
+      testRun = gateTest.testRun;
+      if (!testRun || !testRun.passed) {
+        ratchetDecision = 'rollback';
+        ratchetReasons.push(`test suite failed or vacuous: ${testCmd}`);
+      }
+    }
+    const candBenchPassed = rubric.routeBenchmark ? rubric.routeBenchmark.passed : 0;
+    const candBenchTotal = rubric.routeBenchmark ? rubric.routeBenchmark.total : 0;
+    if (latestSnapshot) {
+      const baseBenchPassed = Number(latestSnapshot.benchPassed ?? 0);
+      const baseBenchTotal = Number(latestSnapshot.benchTotal ?? 0);
+      if (candBenchPassed < baseBenchPassed || candBenchTotal < baseBenchTotal) {
+        ratchetDecision = 'rollback';
+        ratchetReasons.push(
+          `golden benchmark shrunk or regressed (${baseBenchPassed}/${baseBenchTotal} -> ${candBenchPassed}/${candBenchTotal})`
+        );
+      }
+      if (rubric.totalScore < latestSnapshot.rubricScore) {
+        ratchetDecision = 'rollback';
+        ratchetReasons.push(`rubric score regressed (${latestSnapshot.rubricScore} -> ${rubric.totalScore})`);
+      }
+      if (
+        rubric.proseBytes > latestSnapshot.proseBytes &&
+        rubric.totalScore <= latestSnapshot.rubricScore &&
+        rubric.coreHardCovered <= (latestSnapshot.coreHardCovered ?? 0)
+      ) {
+        ratchetDecision = 'rollback';
+        ratchetReasons.push(
+          `uncompensated prose bloat (${latestSnapshot.proseBytes}B -> ${rubric.proseBytes}B without rubric or L1-L6 hard-layer gain)`
+        );
+      }
+    }
+    return {
+      ...rubric,
+      ok: ratchetDecision === 'keep',
+      action: 'eval',
+      ratchetDecision,
+      ratchetReasons,
+      doctorOk: doc.ok,
+      doctorIssues: doc.issues,
+      baselineSnapshot: latestSnapshot ? latestSnapshot.id : null,
+      testRun,
+      issues: ratchetReasons,
+    };
+  }
+
+  if (action === 'snapshot') {
+    if (!fs.existsSync(path.join(root, 'SKILL.md'))) {
+      return { ok: false, issues: [`Missing SKILL.md in ${root}`] };
+    }
+    const evalRes = scoreSkillRubric(root);
+    const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${makeSafeSlug(label || candidate || 'snap', 'snap')}`;
+    const snapPath = path.join(snapshotsDir, id);
+    fs.mkdirSync(snapPath, { recursive: true });
+    const copied = [];
+    for (const rel of snapshotAssets) {
+      const src = path.join(root, rel);
+      if (fs.existsSync(src)) {
+        copyEntryRecursive(src, path.join(snapPath, rel));
+        copied.push(rel);
+      }
+    }
+    const manifest = {
+      id,
+      createdAt: new Date().toISOString(),
+      rubricScore: evalRes.totalScore,
+      proseBytes: evalRes.proseBytes,
+      determinismScore: evalRes.determinismScore,
+      coreHardCovered: evalRes.coreHardCovered,
+      benchPassed: evalRes.routeBenchmark ? evalRes.routeBenchmark.passed : 0,
+      benchTotal: evalRes.routeBenchmark ? evalRes.routeBenchmark.total : 0,
+      copied,
+    };
+    fs.writeFileSync(path.join(snapPath, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    return { ok: true, action: 'snapshot', snapshotDir: snapPath, manifest, issues: [] };
+  }
+
+  if (action === 'rollback') {
+    if (!fs.existsSync(snapshotsDir)) {
+      return { ok: false, issues: [`No snapshots directory found in ${root}`] };
+    }
+    const available = fs
+      .readdirSync(snapshotsDir)
+      .filter((d) => fs.existsSync(path.join(snapshotsDir, d, 'manifest.json')))
+      .sort();
+    if (available.length === 0) {
+      return { ok: false, issues: ['No valid snapshots available to rollback'] };
+    }
+    const targetId = label || candidate ? available.find((d) => d === (label || candidate) || d.includes(label || candidate)) : available[available.length - 1];
+    if (!targetId) {
+      return { ok: false, issues: [`Snapshot not found: ${label || candidate}`] };
+    }
+    const snapPath = path.join(snapshotsDir, targetId);
+    const parsed = readJsonObjectSafe(path.join(snapPath, 'manifest.json'));
+    if (!parsed.ok) {
+      return { ok: false, issues: [`Corrupt snapshot manifest: ${parsed.error}`] };
+    }
+    for (const rel of snapshotAssets) {
+      const snapAsset = path.join(snapPath, rel);
+      const liveAsset = path.join(root, rel);
+      if (fs.existsSync(snapAsset)) {
+        if (fs.existsSync(liveAsset) && fs.statSync(liveAsset).isDirectory()) {
+          fs.rmSync(liveAsset, { recursive: true, force: true });
+        }
+        copyEntryRecursive(snapAsset, liveAsset);
+      } else if (fs.existsSync(liveAsset)) {
+        fs.rmSync(liveAsset, { recursive: true, force: true });
+      }
+    }
+    return { ok: true, action: 'rollback', restoredSnapshot: targetId, manifest: parsed.data, issues: [] };
+  }
 
   if (action === 'check') {
     const text = String(candidate || '').trim();
@@ -650,6 +1039,7 @@ export function runEvolve(
       proseCount: 0,
       hardeningRatioPct: 100,
       proseBloatAlert: false,
+      issues: [],
     };
   }
 
@@ -679,6 +1069,7 @@ export function runEvolve(
     hardeningRatioPct,
     proseBloatAlert: rows.length >= 3 && hardeningRatioPct < 60,
     recent: rows.slice(-5),
+    issues: [],
   };
 }
 
@@ -717,15 +1108,47 @@ export function manageWorktree(repoDir = process.cwd(), action = 'list', { slug 
   if (action === 'create') {
     fs.mkdirSync(wtBaseDir, { recursive: true });
     gitOut(root, ['worktree', 'add', '-b', branch, wtPath, 'HEAD']);
-    return { ok: true, action: 'create', root, worktreePath: fs.realpathSync(wtPath), branch };
+    return {
+      ok: true,
+      action: 'create',
+      root,
+      worktreePath: fs.realpathSync(wtPath),
+      removedPath: '',
+      branch,
+      dtWorktrees: [],
+      totalWorktrees: 0,
+      issues: [],
+    };
   }
 
   if (action === 'remove') {
-    if (!slug) return { ok: false, issues: ['Slug is required for worktree remove'] };
+    if (!slug) {
+      return {
+        ok: false,
+        action: 'remove',
+        root,
+        worktreePath: '',
+        removedPath: '',
+        branch: '',
+        dtWorktrees: [],
+        totalWorktrees: 0,
+        issues: ['Slug is required for worktree remove'],
+      };
+    }
     if (fs.existsSync(wtPath)) {
       const realTarget = fs.realpathSync(wtPath);
       if (realTarget === root) {
-        return { ok: false, issues: ['Refusing to remove main repository working tree'] };
+        return {
+          ok: false,
+          action: 'remove',
+          root,
+          worktreePath: '',
+          removedPath: '',
+          branch: '',
+          dtWorktrees: [],
+          totalWorktrees: 0,
+          issues: ['Refusing to remove main repository working tree'],
+        };
       }
       gitOut(root, ['worktree', 'remove', '--force', realTarget]);
     }
@@ -734,7 +1157,17 @@ export function manageWorktree(repoDir = process.cwd(), action = 'list', { slug 
     } catch {
       // branch may already be merged or deleted
     }
-    return { ok: true, action: 'remove', removedPath: wtPath, branch };
+    return {
+      ok: true,
+      action: 'remove',
+      root,
+      worktreePath: '',
+      removedPath: wtPath,
+      branch,
+      dtWorktrees: [],
+      totalWorktrees: 0,
+      issues: [],
+    };
   }
 
   const raw = gitOut(root, ['worktree', 'list', '--porcelain']);
@@ -753,9 +1186,14 @@ export function manageWorktree(repoDir = process.cwd(), action = 'list', { slug 
 
   return {
     ok: true,
+    action: 'list',
     root,
+    worktreePath: '',
+    removedPath: '',
+    branch: '',
     dtWorktrees: worktrees.filter((w) => (w.branch || '').includes('refs/heads/dt/')),
     totalWorktrees: worktrees.length,
+    issues: [],
   };
 }
 
@@ -957,9 +1395,19 @@ export function manageSeeds(
   action = 'list',
   { name = '', invariant = '', payload = '', testRef = '' } = {}
 ) {
+  const failSeedResult = (issues) => ({
+    ok: false,
+    exists: false,
+    seedDir: '',
+    failingCount: 0,
+    lockedCount: 0,
+    corruptFiles: [],
+    seeds: [],
+    issues,
+  });
   const root = path.resolve(repoDir);
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
-    return { ok: false, issues: [`Directory does not exist: ${root}`] };
+    return failSeedResult([`Directory does not exist: ${root}`]);
   }
   const realRoot = fs.realpathSync(root);
   const seedDir = path.join(realRoot, '.deep-think', 'replay-seeds');
@@ -968,10 +1416,7 @@ export function manageSeeds(
     const cleanName = String(name || '').trim();
     const cleanInv = String(invariant || '').trim();
     if (!cleanName || !cleanInv) {
-      return {
-        ok: false,
-        issues: ['Both seed name and violated invariant are required for seed add'],
-      };
+      return failSeedResult(['Both seed name and violated invariant are required for seed add']);
     }
     const id = makeSafeSlug(cleanName, 'seed');
     fs.mkdirSync(seedDir, { recursive: true });
@@ -979,18 +1424,12 @@ export function manageSeeds(
     if (fs.existsSync(filePath)) {
       const existing = readJsonObjectSafe(filePath);
       if (existing.ok && existing.data.status === 'locked') {
-        return {
-          ok: false,
-          issues: [
-            `Refusing to overwrite locked replay seed "${id}" (locked by ${existing.data.lockedTest})`,
-          ],
-        };
+        return failSeedResult([
+          `Refusing to overwrite locked replay seed "${id}" (locked by ${existing.data.lockedTest})`,
+        ]);
       }
       if (existing.ok && existing.data.name && existing.data.name !== cleanName) {
-        return {
-          ok: false,
-          issues: [`Seed id collision on "${id}" with existing seed "${existing.data.name}"`],
-        };
+        return failSeedResult([`Seed id collision on "${id}" with existing seed "${existing.data.name}"`]);
       }
     }
     let parsedPayload = payload;
@@ -1011,27 +1450,33 @@ export function manageSeeds(
       createdAt: new Date().toISOString(),
     };
     fs.writeFileSync(filePath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
-    return { ok: true, action: 'add', file: filePath, seed: record };
+    return {
+      ok: true,
+      action: 'add',
+      exists: true,
+      seedDir,
+      failingCount: 1,
+      lockedCount: 0,
+      corruptFiles: [],
+      seeds: [record],
+      issues: [],
+      file: filePath,
+      seed: record,
+    };
   }
 
   if (action === 'lock') {
     const cleanTarget = String(name || '').trim();
     const cleanTest = String(testRef || invariant || '').trim();
     if (!cleanTarget || !cleanTest) {
-      return {
-        ok: false,
-        issues: ['Both seed id/name and a permanent test file path are required for seed lock'],
-      };
+      return failSeedResult(['Both seed id/name and a permanent test file path are required for seed lock']);
     }
     const testFilePart = cleanTest.split(/[#:\s]/)[0];
     const resolvedTestFile = path.resolve(realRoot, testFilePart);
     if (!testFilePart || !fs.existsSync(resolvedTestFile)) {
-      return {
-        ok: false,
-        issues: [
-          `Referenced permanent test file does not exist: ${testFilePart} — write the real regression/property test before locking this seed`,
-        ],
-      };
+      return failSeedResult([
+        `Referenced permanent test file does not exist: ${testFilePart} — write the real regression/property test before locking this seed`,
+      ]);
     }
     const realTestFile = fs.realpathSync(resolvedTestFile);
     const relTestPath = path.relative(realRoot, realTestFile);
@@ -1041,15 +1486,12 @@ export function manageSeeds(
       path.isAbsolute(relTestPath) ||
       !fs.statSync(realTestFile).isFile()
     ) {
-      return {
-        ok: false,
-        issues: [
-          `Permanent test reference must be a real file inside the repository (rejected: ${testFilePart})`,
-        ],
-      };
+      return failSeedResult([
+        `Permanent test reference must be a real file inside the repository (rejected: ${testFilePart})`,
+      ]);
     }
     if (!fs.existsSync(seedDir)) {
-      return { ok: false, issues: [`No replay-seeds directory in ${realRoot}`] };
+      return failSeedResult([`No replay-seeds directory in ${realRoot}`]);
     }
     const id = makeSafeSlug(cleanTarget, 'seed');
     const directPath = path.join(seedDir, `${id}.json`);
@@ -1063,21 +1505,30 @@ export function manageSeeds(
       if (hit) filePath = path.join(seedDir, hit);
     }
     if (!filePath) {
-      return { ok: false, issues: [`Replay seed not found: ${cleanTarget}`] };
+      return failSeedResult([`Replay seed not found: ${cleanTarget}`]);
     }
     const parsedTarget = readJsonObjectSafe(filePath);
     if (!parsedTarget.ok) {
-      return {
-        ok: false,
-        issues: [`Corrupt replay seed JSON at ${path.basename(filePath)}: ${parsedTarget.error}`],
-      };
+      return failSeedResult([`Corrupt replay seed JSON at ${path.basename(filePath)}: ${parsedTarget.error}`]);
     }
     const record = parsedTarget.data;
     record.status = 'locked';
     record.lockedTest = cleanTest;
     record.lockedAt = new Date().toISOString();
     fs.writeFileSync(filePath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
-    return { ok: true, action: 'lock', file: filePath, seed: record };
+    return {
+      ok: true,
+      action: 'lock',
+      exists: true,
+      seedDir,
+      failingCount: 0,
+      lockedCount: 1,
+      corruptFiles: [],
+      seeds: [record],
+      issues: [],
+      file: filePath,
+      seed: record,
+    };
   }
 
   if (!fs.existsSync(seedDir)) {
@@ -1089,6 +1540,7 @@ export function manageSeeds(
       lockedCount: 0,
       corruptFiles: [],
       seeds: [],
+      issues: [],
     };
   }
   const seeds = [];
@@ -1110,6 +1562,7 @@ export function manageSeeds(
     lockedCount: seeds.filter((s) => s.status === 'locked').length,
     corruptFiles,
     seeds,
+    issues: [],
   };
 }
 
@@ -1390,13 +1843,27 @@ export function runJudgeCheck(
   { baseRef = 'HEAD', headRef = '', freezeUi = false, noNewDeps = false, strict = false } = {}
 ) {
   const root = path.resolve(repoDir);
+  const judgeErr = (msg) => ({
+    ok: false,
+    clean: false,
+    root,
+    diffScope: headRef ? `${baseRef}..${headRef}` : baseRef,
+    freezeUi,
+    noNewDeps,
+    strict,
+    filesScanned: 0,
+    blockCount: 0,
+    warnCount: 0,
+    error: msg,
+    findings: [],
+  });
   try {
     const inside = gitOut(root, ['rev-parse', '--is-inside-work-tree']);
     if (inside !== 'true') {
-      return { ok: false, root, error: `Not a git work tree: ${root}`, findings: [] };
+      return judgeErr(`Not a git work tree: ${root}`);
     }
   } catch {
-    return { ok: false, root, error: `Not a git repository: ${root}`, findings: [] };
+    return judgeErr(`Not a git repository: ${root}`);
   }
 
   let diffText = '';
@@ -1426,10 +1893,11 @@ export function runJudgeCheck(
           });
         diffScope = 'index+working-tree';
       } catch (e2) {
-        return { ok: false, root, error: e2.message, findings: [] };
+        return judgeErr(e2 instanceof Error ? e2.message : String(e2));
       }
     } else {
-      return { ok: false, root, error: `Failed to diff against ${baseRef}: ${err.message}`, findings: [] };
+      const msg = err instanceof Error ? err.message : String(err);
+      return judgeErr(`Failed to diff against ${baseRef}: ${msg}`);
     }
   }
 
@@ -1664,14 +2132,14 @@ export function runJudgeCheck(
   };
 }
 
-export function installPrePushHook(repoDir = process.cwd(), { dtScriptPath } = {}) {
+export function installPrePushHook(repoDir = process.cwd(), { dtScriptPath = '' } = {}) {
   const root = path.resolve(repoDir);
   let gitDir = '';
   try {
     const rawGitDir = gitOut(root, ['rev-parse', '--git-dir']);
     gitDir = path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(root, rawGitDir);
   } catch {
-    return { ok: false, root, error: `Not a git repository: ${root}` };
+    return { ok: false, root, hookPath: '', skipped: false, error: `Not a git repository: ${root}` };
   }
   const hookMarker = '# deep-think judge-check pre-push hook';
   const hookPath = path.join(gitDir, 'hooks', 'pre-push');
@@ -1726,7 +2194,14 @@ done
 export function manageZpd(
   ledgerPath = path.join(DEFAULT_SKILL_DIR, 'ZPD-LEDGER.tsv'),
   action = 'status',
-  { topic = '', domain = '', difficulty = 3, summary = '', feedback = '', takeaway = '' } = {}
+  {
+    topic = '',
+    domain = '',
+    difficulty = /** @type {number | string | undefined} */ (undefined),
+    summary = '',
+    feedback = '',
+    takeaway = '',
+  } = {}
 ) {
   const header = 'ts\ttopic\tdomain\tdifficulty\tstatus\tfeedback\ttakeaway\tsummary';
   const cleanCell = (v) =>
@@ -1861,16 +2336,884 @@ export function manageZpd(
   return { ok: false, error: `Unknown zpd action: ${action}. Use: init | status | log | rate` };
 }
 
+function buildAskOptionsForBranches(branches) {
+  const primary = branches[0] || 'align';
+  if (primary === 'ui-taste') {
+    return [
+      '(Recommended) 先按参考气质在隔离画布做出 2 版可点按视觉小样供你挑定，再铺开正式页面',
+      '先提取配色、圆角与留白规则给你过目，确认后再写界面代码',
+      '不用先梳理，按常规方式直接开干',
+    ];
+  }
+  if (primary === 'challenge') {
+    return [
+      '(Recommended) 先打一套跨学科破界四连击并跑一个最小验证小实验，看清真瓶颈再动大手术',
+      '先推演假想两人小团队会砍掉哪些包袱彻底重做，对比后再选路线',
+      '不用先梳理，按常规方式直接开干',
+    ];
+  }
+  if (primary === 'spike') {
+    return [
+      '(Recommended) 先在独立临时沙盒做出 2~3 版真原型实测对比，并把淘汰版的亮点嫁接进胜出底座',
+      '先冻结当前指标基线做小步爬山对比，有真实净提升才保留',
+      '不用先梳理，按常规方式直接开干',
+    ];
+  }
+  if (primary === 'red-team') {
+    return [
+      '(Recommended) 先画出关键状态流转并跑一轮极限压测揪出隐患，存下复现种子逐个焊死',
+      '先按真机冷启动到落盘五步走一遍完整端到端体检并交实测证据',
+      '不用先梳理，按常规方式直接开干',
+    ];
+  }
+  if (primary === 'code-audit') {
+    return [
+      '(Recommended) 先机械盘点近期回滚率、过期实验与硬护栏短板，给出按收益排序的删减清单',
+      '先按删掉三到五成冗余代码的目标清理死分支与重复规则，全程跑测试兜底',
+      '不用先梳理，按常规方式直接开干',
+    ];
+  }
+  return [
+    '(Recommended) 先替你查清现有代码与本机可复用服务，浓缩成目标、红线与自动验收标准对齐后再动手',
+    '先把工期压缩除以 30 拆出真硬约束与验证缺口，优先清掉高价值待办',
+    '不用先梳理，按常规方式直接开干',
+  ];
+}
+
+export function runRoute(
+  rawInput = '',
+  { repoDir = process.cwd(), skillDir = DEFAULT_SKILL_DIR, explicit = false } = {}
+) {
+  const raw = String(rawInput ?? '').trim();
+  const slashPrefixRe = /^(?:\/deep-think|@deep-think|deep-think)\b[:\s-]*/i;
+  const hasExplicitPrefix = slashPrefixRe.test(raw);
+  const isExplicit = Boolean(explicit || hasExplicitPrefix);
+  const body = raw.replace(slashPrefixRe, '').trim();
+
+  // Orthogonal Dual-Core GA offload boundary detector (runtime-neutral, zero PII)
+  /** @type {{ recommended: boolean, profile: string | null, reason: string }} */
+  let gaOffload = {
+    recommended: false,
+    profile: null,
+    reason: '纯代码、脚本硬化、单测与 Git 终验留在主控直接闭环',
+  };
+  if (/(?:生图|生成.*?图|配图|封面(?:图|海报)?|海报|信息图|2048\s*px|nano\s*banana)/iu.test(body)) {
+    gaOffload = {
+      recommended: true,
+      profile: 'image',
+      reason: '生图/封面海报异步下放独立多模态算力池落盘，代码与脚本留主控同步推进',
+    };
+  } else if (/(?:配乐|\bbgm\b|音乐|配音|旁白|\btts\b|分镜|录屏拉片|lyria)/iu.test(body)) {
+    gaOffload = {
+      recommended: true,
+      profile: 'media',
+      reason: '音频/配音/分镜异步下放独立多模态算力池落盘，工程逻辑留主控同步推进',
+    };
+  } else if (
+    /(?:前端界面|前端页面|照这个网站|参考站|美感.*?100\s*倍|放大\s*100\s*倍.*?美|视觉原型)/iu.test(body) &&
+    /(?:两版|多版|几版|原型|照这个网站|参考站)/iu.test(body)
+  ) {
+    gaOffload = {
+      recommended: true,
+      profile: 'ui',
+      reason: '多版视觉原型与参考站审美反编译可并发派发视觉外脑，组件集成与真机验收留主控',
+    };
+  } else if (/(?:全网竞品调研|竞品深挖|批量读\s*pdf|大博主.*?拆解)/iu.test(body)) {
+    gaOffload = {
+      recommended: true,
+      profile: 'research',
+      reason: '重度多源调研与长文档脱水异步派发外脑，只回 <=12 行路径清单',
+    };
+  }
+
+  const hasUncertainty = /(?:还没想好|没想好|不确定|拿不准|还在纠结|先看看怎么弄)/iu.test(body);
+  const hasPrematureExec = /(?:也可以提前做|也可提前做|顺便做掉|直接做好也行|提前写好)/iu.test(body);
+  const antiJumpStartTriggered = hasUncertainty && hasPrematureExec;
+
+  const hasDirectExecuteOrder =
+    !antiJumpStartTriggered &&
+    /(?:直接.{0,16}?(?:改|做|修|写|干|跑|清)|立即|马上|用原生流程做|我去睡了|摸索.*?(?:跑通|搞定)|实证排查.*?(?:修掉|修好)|重构成|硬化好|锁死(?:崩溃)?种子|迭代\s*100\s*倍)/iu.test(
+      body
+    );
+  const hasExploreQuestion =
+    antiJumpStartTriggered ||
+    /(?:怎么(?:弄|搞|做|三天搞定|颠覆|重做)|挑一挑|挑挑|打开思路|给点.*?建议|还能稳用吗|验收下)/iu.test(body);
+
+  let mode = 'ignore';
+  let state = 'silent';
+  let branches = [];
+  let reason = '常规事实问答或明确局部小改，静默放行零额外开销';
+  const extra = {};
+
+  // A. Seamless M1 -> M3 reply handoff ("版1" / "版2")
+  if (/^(?:按\s*)?版\s*[12一二](?:\s*(?:开干|执行|落地|走起|来吧))?[。！!.\s]*$/u.test(body)) {
+    mode = 'M3';
+    state = 'execute';
+    branches = ['spike', 'red-team'];
+    reason = 'M1 双版 Prompt 已选定 -> 无缝切入 M3 原生研发流水线编码与实测闭环';
+  }
+  // B. M5 Vygotsky ZPD daily cognitive expansion & 1/2/3 dynamic rating
+  else if (
+    (/\bM5\b|\bzpd\b/i.test(body) &&
+      /(?:^|\s)([123]|easy|fit|hard)(?:\s|$|[，,。！!])|太浅|太简单|刚刚好|太难/iu.test(body)) ||
+    /^(?:读后回[:：]?\s*)?(?:1\s*=?\s*太浅|2\s*=?\s*刚刚好|3\s*=?\s*太难)/iu.test(body)
+  ) {
+    mode = 'M5';
+    state = 'execute';
+    branches = ['zpd'];
+    extra.zpdAction = 'rate';
+    extra.zpdFeedback = /(?:^|\s)(?:1|easy)(?:\s|$)|太浅|太简单/iu.test(body)
+      ? 'easy'
+      : /(?:^|\s)(?:3|hard)(?:\s|$)|太难/iu.test(body)
+        ? 'hard'
+        : 'fit';
+    reason = `M5 最近发展区读后反馈 (${extra.zpdFeedback}) -> 自动记账并动态升降下次难度`;
+  } else if (/\bM5\b|\bzpd\b|最近发展区|拓展认知|认知拓展|每日认知/iu.test(body)) {
+    mode = 'M5';
+    state = 'execute';
+    branches = ['zpd'];
+    extra.zpdAction = 'article';
+    reason = 'M5 维果茨基最近发展区 -> 先查 ZPD 账本去重定级再产出跨学科拓展文章';
+  }
+  // C. M1 Prompt Forge (physical stop: forge Version 1 & Version 2 prompts, zero code edits)
+  else if (
+    /\bM1\b/i.test(body) ||
+    /(?:先别(?:改|写|动)(?:代码|手)|只(?:打磨|锻造|写|给).*?(?:prompt|提示词|指令)|(?:锻造|打磨).*?(?:高水平\s*)?(?:prompt|提示词|指令))/iu.test(
+      body
+    )
+  ) {
+    mode = 'M1';
+    state = 'explore';
+    branches = ['align'];
+    reason = 'M1 Prompt 双轨锻造坊 -> 物理停手不改业务代码，交付精炼版与破界野心版双指令';
+  }
+  // D. M4 Infinite RSI & Darwinian Skill Ratchet (/evolve)
+  else if (
+    /\bM4\b|\/evolve\b|存进纲领|记进纲领|存进规则|(?:这个错|毛病|同一.*?坑).*?又犯了|又犯了.*?治一下|规则(?:越写越长|太长)|变笨了.*?(?:瘦身|消融)|消融瘦身|达尔文(?:评分|进化|优化)?|(?:优化|评估|打分)\s*skill|\bskill\s*(?:评分|打分|评估|进化)|\/no-prose\b/iu.test(
+      body
+    )
+  ) {
+    mode = 'M4';
+    state = 'execute';
+    branches = ['retro', 'code-audit'];
+    if (/\brollback\b|回滚\s*skill/iu.test(body)) extra.evolveAction = 'rollback';
+    else if (/\bsnapshot\b|快照/iu.test(body)) extra.evolveAction = 'snapshot';
+    else if (/\beval\b|达尔文|评分|打分|回归基准|评估/iu.test(body)) extra.evolveAction = 'eval';
+    else if (/\bprune\b|越写越长|太长|变笨|瘦身|消融|\/no-prose/iu.test(body)) extra.evolveAction = 'prune';
+    else if (/\bcorrect\b|又犯了|连踩|重犯|治一下|焊死/iu.test(body)) extra.evolveAction = 'correct';
+    else extra.evolveAction = 'add';
+    reason = `M4 无限自进化与达尔文棘轮 (${extra.evolveAction}) -> 删软升硬并机械校验基准`;
+  }
+  // E. Sleep / Unattended Cruise
+  else if (
+    /(?:我去睡了|睡一觉|离席|无人值守|摸索.*?(?:跑通|搞定)为止|自己跑完|别停下来问我|\/figure-it-out\b|一页晨报|夜间批量清)/iu.test(
+      body
+    )
+  ) {
+    mode = 'M3';
+    state = 'execute';
+    branches = ['cruise', 'red-team'];
+    reason = '离席睡眠巡航 -> 先建客观裁判与单文件 TSV 决策账本，自主循环验绿交付一页晨报';
+  }
+  // F. Frontend UI & 100x Realization (strictly routed to ui-taste, never challenge alone)
+  else if (
+    /(?:前端界面|前端页面|\bui\b\s*(?:建议|设计|打磨|重构)|照这个网站|参考站|页面.*?(?:丑|廉价)|有点丑|太廉价|美感.*?100\s*倍|放大\s*100\s*倍.*?美|暖纸|贴纸风|毛玻璃|实化|extract-taste)/iu.test(
+      body
+    )
+  ) {
+    const wantsMultiVariant = /(?:几版|两版|多版|挑一挑|挑挑|竞技场|原型)/iu.test(body);
+    mode = 'branch';
+    branches = wantsMultiVariant ? ['ui-taste', 'spike'] : ['ui-taste'];
+    state = hasDirectExecuteOrder && !hasExploreQuestion ? 'execute' : 'explore';
+    reason = wantsMultiVariant
+      ? '前端审美反编译 + 多版竞技场原型 -> 先隔离画布验味再嫁接落地'
+      : '前端视觉导演与 100 倍实化乘数 -> 严格走 ui-taste 实化与无障碍大热区闭环';
+  }
+  // G. M2 Idea Breakthrough / Cross-Disciplinary Reframe / Startup Disruption
+  else if (
+    /\bM2\b|思路卡死|太普通|像行活|破界|打开思路|两人.*?(?:创业)?公司|抢.*?客户|\/reframe\b|\/sharpen\b|妄想级/iu.test(
+      body
+    )
+  ) {
+    mode = 'M2';
+    state = hasDirectExecuteOrder && !hasExploreQuestion ? 'execute' : 'explore';
+    branches = ['challenge', 'align'];
+    reason = 'M2 灵感破界四连击 -> 跨学科 OP Spells 换框 + 拆假前提 + <=1 小时最小实验';
+  }
+  // H. M3 Native Engineering Pipeline
+  else if (/\bM3\b|用原生流程做|暴徒压测|崩溃种子|写审分离|盲验/iu.test(body)) {
+    mode = 'M3';
+    state = 'execute';
+    branches = ['spike', 'red-team'];
+    reason = 'M3 原生研发流水线 -> worktree 隔离沙盒 + 暴徒压测锁崩溃种子 + 零辩解盲验直推';
+  }
+  // I. Arena Prototyping & Loser-Gene Grafting
+  else if (/(?:多版原型|几个.*?原型|不同方案.*?原型|基因嫁接|败者.*?(?:优点|基因)|嫁接进去|\barena\b)/iu.test(body)) {
+    mode = 'branch';
+    state = hasDirectExecuteOrder && !hasExploreQuestion ? 'execute' : 'explore';
+    branches = ['spike'];
+    reason = '竞技场多版真代码原型 + 败者最强基因嫁接';
+  }
+  // J. Repeated Bug / Fake Speedup / 100x Iteration
+  else if (
+    /(?:连改两次|连挂两次|感觉又不运行|提速数字.*?真的假的|假提速|迭代\s*100\s*倍|提升\s*100\s*倍|杠杆上移|attack the premise)/iu.test(
+      body
+    )
+  ) {
+    if (hasDirectExecuteOrder) {
+      mode = isExplicit ? 'M3' : 'branch';
+      state = 'execute';
+      branches = ['challenge', 'red-team'];
+      reason = '破除假前提与杠杆上移执行态 -> 直击根因、机械验证并独立挑刺闭环';
+    } else {
+      mode = 'M2';
+      state = 'explore';
+      branches = ['challenge'];
+      reason = '连挂两次/质疑假数字 -> 先炮轰隐含前提并设计最小证伪实验';
+    }
+  }
+  // K. Codebase Audit / Zombie @sunset / Subtract 50%
+  else if (
+    /(?:代码体检|代码库体检|过期\s*@?sunset|僵尸实验|(?:删|砍)(?:掉)?一半.*?(?:代码|冗余)|清(?:掉|理).*?(?:死代码|历史包袱)|伪软件工厂)/iu.test(
+      body
+    )
+  ) {
+    mode = 'branch';
+    state = hasDirectExecuteOrder && !hasExploreQuestion ? 'execute' : 'explore';
+    branches = ['code-audit'];
+    reason = '7 层确定性栈体检 + 过期实验与历史包袱强制减法';
+  }
+  // L. Invariant Falsification / Statechart / Pre-Ship Verification
+  else if (
+    /(?:隐式不变量|状态图|\/statechart\b|离开局域网|换(?:台|个)?(?:新)?机器还能稳用|严苛验收|并发漏洞)/iu.test(
+      body
+    )
+  ) {
+    mode = 'branch';
+    state = hasDirectExecuteOrder && !hasExploreQuestion ? 'execute' : 'explore';
+    branches = ['red-team'];
+    reason = '状态图隐式不变量证伪 + 五段式真机冷启端到端验收';
+  }
+  // M. Divide-by-30 Schedule / Backlog Clearing / Fuzzy Wish / Mixed Signal
+  else if (
+    antiJumpStartTriggered ||
+    /(?:工期除以\s*30|三天搞定|一直拖着|积压待办|清空待办|待办全清|我有个(?:想法|构想)|想要在界面一键|这方面我不懂)/iu.test(
+      body
+    )
+  ) {
+    mode = 'branch';
+    state = 'explore';
+    branches = ['align'];
+    reason = antiJumpStartTriggered
+      ? '检测到「还没想好 + 也可提前做」混合信号 -> 触发防抢跑护栏，先对齐方向再动代码'
+      : '口语许愿对齐 / 工期除以 30 拆三篮障碍与待办清仓';
+  }
+
+  // N. Named Principle Steering check
+  const namedPrincipleRe =
+    /(?:Explain the Number|Scale Ambition|Laziness Protocol|Attack the Premise|Subtract Before You Add|Minimize Reader Load|Exhaust the Design Space|Build the Lever|Model the Domain|Boundary Discipline|Make Operations Idempotent|Prove It Works|Fix Root Causes|Guard the Context Window|Never Block on the Human|The Algorithm|7-Layer Determinism|解释数字|懒惰协议|底座思维|先减后加|七层确定性)/iu;
+  if (namedPrincipleRe.test(body)) {
+    if (mode === 'ignore') {
+      mode = 'branch';
+      state = hasDirectExecuteOrder && !hasExploreQuestion ? 'execute' : 'explore';
+      branches = ['principles'];
+      reason = '点名工程原则裁决 -> 按需单读 27 条工程原则速查卡';
+    } else if (!branches.includes('principles')) {
+      branches = branches.length >= 2 ? [branches[0], 'principles'] : [...branches, 'principles'];
+    }
+  }
+
+  // O. Explicit /deep-think fallback (explicit invocation MUST NEVER ignore)
+  if (mode === 'ignore' && isExplicit) {
+    if (antiJumpStartTriggered || hasExploreQuestion || !body) {
+      mode = 'branch';
+      state = 'explore';
+      branches = ['align'];
+      reason = '显式调用 /deep-think（探索态）-> 先采访代码库与对齐派大活四件套';
+    } else {
+      mode = 'M3';
+      state = 'execute';
+      branches = ['spike', 'red-team'];
+      reason = '显式调用 /deep-think（执行态）-> 按 M3 确定性验证与写审分离闭环落地';
+    }
+  }
+
+  // Formal Invariant 2 enforcement: M1 or mixed uncertainty+permission can NEVER enter execute
+  if (mode === 'M1' || antiJumpStartTriggered) {
+    state = 'explore';
+  }
+
+  // Formal Invariant 1 enforcement: ignore => 0 refs; non-ignore => 1..2 refs
+  const readRefs =
+    mode === 'ignore'
+      ? []
+      : branches.slice(0, 2).map((b) => `references/${b}.md`);
+
+  const askOptions =
+    state === 'explore' && mode !== 'M1' && !isExplicit ? buildAskOptionsForBranches(branches) : [];
+
+  const root = path.resolve(repoDir);
+  let repoSnapshot = null;
+  if (mode !== 'ignore' && fs.existsSync(root) && fs.statSync(root).isDirectory()) {
+    const seeds = manageSeeds(root, 'list');
+    let isGit = false;
+    let cur = root;
+    for (let depth = 0; depth < 32; depth++) {
+      if (fs.existsSync(path.join(cur, '.git'))) {
+        isGit = true;
+        break;
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+    repoSnapshot = {
+      root,
+      isGit,
+      lockedSeeds: seeds.lockedCount || 0,
+      failingSeeds: seeds.failingCount || 0,
+    };
+  }
+
+  const nextCommands = [];
+  if (mode === 'M5') {
+    nextCommands.push(`node "${path.join(skillDir, 'scripts', 'dt.mjs')}" zpd status`);
+  } else if (mode === 'M4') {
+    nextCommands.push(`node "${path.join(skillDir, 'scripts', 'dt.mjs')}" evolve "${skillDir}" ${extra.evolveAction || 'status'}`);
+  } else if (state === 'execute') {
+    nextCommands.push(`node "${path.join(skillDir, 'scripts', 'dt.mjs')}" gate "${root}"`);
+  }
+
+  return {
+    ok: true,
+    explicit: isExplicit,
+    mode,
+    state,
+    antiJumpStartTriggered,
+    branches: branches.slice(0, 2),
+    readRefs,
+    reason,
+    gaOffload,
+    askOptions,
+    nextCommands,
+    repoSnapshot,
+    ...extra,
+  };
+}
+
+export function evaluateRouteBenchmark(cases = [], { skillDir = DEFAULT_SKILL_DIR } = {}) {
+  const failures = [];
+  let passed = 0;
+  for (const item of cases) {
+    const actual = runRoute(item.input, { skillDir, explicit: Boolean(item.explicit) });
+    const exp = item.expect || {};
+    const errs = [];
+    if (exp.mode && actual.mode !== exp.mode) {
+      errs.push(`mode expected=${exp.mode} actual=${actual.mode}`);
+    }
+    if (exp.forbidMode && actual.mode === exp.forbidMode) {
+      errs.push(`mode forbidden=${exp.forbidMode}`);
+    }
+    if (exp.state && actual.state !== exp.state) {
+      errs.push(`state expected=${exp.state} actual=${actual.state}`);
+    }
+    if (exp.branches && JSON.stringify(actual.branches) !== JSON.stringify(exp.branches)) {
+      errs.push(`branches expected=${JSON.stringify(exp.branches)} actual=${JSON.stringify(actual.branches)}`);
+    }
+    if (exp.forbidBranches) {
+      for (const fb of exp.forbidBranches) {
+        if (actual.branches.includes(fb)) errs.push(`forbidden branch present: ${fb}`);
+      }
+    }
+    if (exp.readRefs && JSON.stringify(actual.readRefs) !== JSON.stringify(exp.readRefs)) {
+      errs.push(`readRefs expected=${JSON.stringify(exp.readRefs)} actual=${JSON.stringify(actual.readRefs)}`);
+    }
+    if (exp.mustIncludeRef && !actual.readRefs.includes(exp.mustIncludeRef)) {
+      errs.push(`readRefs missing ${exp.mustIncludeRef}: ${JSON.stringify(actual.readRefs)}`);
+    }
+    if (exp.evolveAction && actual.evolveAction !== exp.evolveAction) {
+      errs.push(`evolveAction expected=${exp.evolveAction} actual=${actual.evolveAction}`);
+    }
+    if (exp.zpdAction && actual.zpdAction !== exp.zpdAction) {
+      errs.push(`zpdAction expected=${exp.zpdAction} actual=${actual.zpdAction}`);
+    }
+    if (exp.zpdFeedback && actual.zpdFeedback !== exp.zpdFeedback) {
+      errs.push(`zpdFeedback expected=${exp.zpdFeedback} actual=${actual.zpdFeedback}`);
+    }
+    if (
+      exp.antiJumpStartTriggered !== undefined &&
+      actual.antiJumpStartTriggered !== exp.antiJumpStartTriggered
+    ) {
+      errs.push(`antiJumpStartTriggered expected=${exp.antiJumpStartTriggered} actual=${actual.antiJumpStartTriggered}`);
+    }
+    if (
+      exp.gaOffloadRecommended !== undefined &&
+      Boolean(actual.gaOffload?.recommended) !== exp.gaOffloadRecommended
+    ) {
+      errs.push(`gaOffload.recommended expected=${exp.gaOffloadRecommended} actual=${actual.gaOffload?.recommended}`);
+    }
+    if (exp.gaProfile && actual.gaOffload?.profile !== exp.gaProfile) {
+      errs.push(`gaOffload.profile expected=${exp.gaProfile} actual=${actual.gaOffload?.profile}`);
+    }
+    // Universal formal invariants check on every case
+    if (actual.mode === 'ignore' && actual.readRefs.length !== 0) {
+      errs.push(`Inv1 violated: ignore returned ${actual.readRefs.length} refs`);
+    }
+    if (actual.mode !== 'ignore' && (actual.readRefs.length < 1 || actual.readRefs.length > 2)) {
+      errs.push(`Inv1 violated: non-ignore returned ${actual.readRefs.length} refs`);
+    }
+    if ((actual.mode === 'M1' || actual.antiJumpStartTriggered) && actual.state === 'execute') {
+      errs.push('Inv2 violated: M1 or mixed-uncertainty entered execute state');
+    }
+
+    if (errs.length === 0) passed += 1;
+    else failures.push({ id: item.id, input: item.input, errors: errs });
+  }
+  return {
+    ok: failures.length === 0,
+    total: cases.length,
+    passed,
+    failed: failures.length,
+    passRatePct: cases.length ? Number(((passed / cases.length) * 100).toFixed(1)) : 100,
+    failures,
+  };
+}
+
+export function runGate(
+  repoDir = process.cwd(),
+  {
+    testCmd = '',
+    checkPrivacy = false,
+    freezeUi = false,
+    noNewDeps = false,
+    strict = false,
+    baseRef = 'HEAD',
+    headRef = '',
+  } = {}
+) {
+  const root = path.resolve(repoDir);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    return {
+      ok: false,
+      root,
+      determinismScore: 0,
+      blockingReasons: [`Directory does not exist: ${root}`],
+      warnings: [],
+      seeds: { locked: 0, failing: 0, corrupt: 0 },
+      judge: { ok: false, blockCount: 0, warnCount: 0 },
+      pulse: { revertRatePct: 0, expiredSunsets: 0 },
+      testRun: null,
+    };
+  }
+
+  const blockingReasons = [];
+  const warnings = [];
+
+  // 1. Replay-seed lock invariant (L5)
+  const seeds = manageSeeds(root, 'list');
+  if (!seeds.ok || (seeds.corruptFiles && seeds.corruptFiles.length > 0)) {
+    blockingReasons.push(`Corrupt replay-seed JSON (${(seeds.corruptFiles || []).length})`);
+  }
+  if ((seeds.failingCount || 0) > 0) {
+    blockingReasons.push(`Unlocked failing replay seeds: ${seeds.failingCount}`);
+  }
+
+  // 2. Git diff anti-judge-tampering & secret/PII scan (L2/L6)
+  let isGit = false;
+  try {
+    isGit = gitOut(root, ['rev-parse', '--is-inside-work-tree']) === 'true';
+  } catch {
+    isGit = false;
+  }
+
+  /** @type {{ ok: boolean, blockCount: number, warnCount: number, findings: any[] }} */
+  let judge = { ok: true, blockCount: 0, warnCount: 0, findings: [] };
+  if (isGit) {
+    judge = runJudgeCheck(root, { baseRef, headRef, freezeUi, noNewDeps, strict });
+    if (!judge.ok) {
+      blockingReasons.push(
+        `judge-check failed (${judge.blockCount} block, ${judge.warnCount} warn)`
+      );
+    } else if (judge.warnCount > 0) {
+      warnings.push(`judge-check reported ${judge.warnCount} warning(s)`);
+    }
+
+    // Secret / PII scan on modified/untracked files even when no remote exists yet
+    const pre = runPushPreflight(root, { checkPrivacy });
+    const nonRemoteIssues = (pre.issues || []).filter(
+      (x) => !x.includes('No git remote configured') && !x.includes('Blocked by judge-check') && !x.includes('replay seed')
+    );
+    if (nonRemoteIssues.length > 0) {
+      blockingReasons.push(...nonRemoteIssues);
+    }
+  }
+
+  // 3. Skill doctor & drift check if SKILL.md is present (L2)
+  let doctor = null;
+  if (fs.existsSync(path.join(root, 'SKILL.md'))) {
+    doctor = fs.existsSync(path.join(root, 'references', 'cruise.md'))
+      ? runDoctor(root, { checkPrivacy })
+      : { ok: true, issues: [] };
+    if (!doctor.ok) {
+      for (const iss of doctor.issues) {
+        if (!blockingReasons.includes(iss)) blockingReasons.push(iss);
+      }
+    }
+  }
+
+  // 4. Pulse revert-rate & expired @sunset zombie check (L5)
+  const pulse = runPulse(root, { days: 30 });
+  if (pulse.expiredSunsets.length > 0) {
+    const msg = `Expired @sunset experiments (${pulse.expiredSunsets.length}): ${pulse.expiredSunsets
+      .slice(0, 3)
+      .map((e) => `${e.file}:${e.line}`)
+      .join(', ')}`;
+    if (strict) blockingReasons.push(msg);
+    else warnings.push(msg);
+  }
+  if (pulse.slopAlert) {
+    warnings.push(`High 30-day revert rate (${pulse.revertRatePct}% >= 10%)`);
+  }
+
+  // 5. 7-Layer Harness audit snapshot
+  const harness = runHarnessAudit(root);
+
+  // 6. Optional live test command execution + vacuous 0-test guard (L3)
+  let testRun = null;
+  if (String(testCmd || '').trim()) {
+    const started = Date.now();
+    const shellBin = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
+    const shellArgs = process.platform === 'win32' ? ['/d', '/s', '/c', testCmd] : ['-c', testCmd];
+    const proc = spawnSync(shellBin, shellArgs, {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 120000,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    const durationMs = Date.now() - started;
+    const combinedOut = `${proc.stdout || ''}\n${proc.stderr || ''}`.trim();
+    const vacuousZeroRe = /(?:ℹ\s*tests\s+0\b|\b0\s+passing\b|\bran\s+0\s+tests\b|no tests found)/i;
+    const isVacuous = proc.status === 0 && vacuousZeroRe.test(combinedOut);
+    const passed = proc.status === 0 && !proc.error && !isVacuous;
+    testRun = {
+      command: testCmd,
+      passed,
+      exitCode: proc.status,
+      durationMs,
+      vacuousZeroDetected: isVacuous,
+      outputTail: combinedOut.split(/\r?\n/).slice(-18).join('\n'),
+    };
+    if (!passed) {
+      blockingReasons.push(
+        isVacuous
+          ? `Vacuously true test run detected (0 real tests executed): ${testCmd}`
+          : `Test command failed (exit=${proc.status ?? 'timeout'}): ${testCmd}`
+      );
+    }
+  }
+
+  return {
+    ok: blockingReasons.length === 0,
+    root,
+    determinismScore: harness.determinismScore ?? 0,
+    blockingReasons,
+    warnings,
+    seeds: {
+      locked: seeds.lockedCount || 0,
+      failing: seeds.failingCount || 0,
+      corrupt: (seeds.corruptFiles || []).length,
+    },
+    judge: {
+      ok: judge.ok,
+      blockCount: judge.blockCount,
+      warnCount: judge.warnCount,
+    },
+    pulse: {
+      revertRatePct: pulse.revertRatePct,
+      expiredSunsets: pulse.expiredSunsets.length,
+    },
+    testRun,
+  };
+}
+
+export function compileBlindPack(
+  repoDir = process.cwd(),
+  {
+    spec = '',
+    testCmd = '',
+    baseRef = 'HEAD',
+    headRef = '',
+    maxDiffChars = 12000,
+    outPath = '',
+    checkPrivacy = false,
+    freezeUi = false,
+    noNewDeps = false,
+    strict = false,
+  } = {}
+) {
+  const root = path.resolve(repoDir);
+  const cleanSpec = String(spec || '').trim();
+  const blindFail = (issues) => ({
+    ok: false,
+    root,
+    changedFiles: /** @type {string[]} */ ([]),
+    diffTruncated: false,
+    gateOk: false,
+    savedTo: /** @type {string | null} */ (null),
+    markdown: '',
+    issues,
+  });
+  if (!cleanSpec) {
+    return blindFail(['--spec="<original goal & acceptance contract>" is required for blind-pack']);
+  }
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    return blindFail([`Directory does not exist: ${root}`]);
+  }
+
+  let isGit = false;
+  try {
+    isGit = gitOut(root, ['rev-parse', '--is-inside-work-tree']) === 'true';
+  } catch {
+    isGit = false;
+  }
+
+  /** @type {string[]} */
+  let changedFiles = [];
+  let diffSnippet = '';
+  if (isGit) {
+    const porcelainEntries = headRef ? [] : listPorcelainEntriesZ(root);
+    const statusFiles = porcelainEntries.map((e) => e.file);
+    const untrackedFiles = porcelainEntries.filter((e) => e.code === '??').map((e) => e.file);
+
+    let rangeFiles = [];
+    try {
+      const nameArgs = ['-c', 'core.quotePath=false', 'diff', '--name-only', baseRef];
+      if (headRef) nameArgs.push(headRef);
+      const out = gitOut(root, nameArgs);
+      if (out) rangeFiles = out.split(/\r?\n/).filter(Boolean);
+    } catch {
+      rangeFiles = [];
+    }
+    changedFiles = [...new Set([...rangeFiles, ...statusFiles])];
+
+    try {
+      const diffArgs = ['-C', root, '-c', 'core.quotePath=false', 'diff', '--no-color', baseRef];
+      if (headRef) diffArgs.push(headRef);
+      diffSnippet = execFileSync('git', diffArgs, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 10 * 1024 * 1024,
+      });
+    } catch {
+      diffSnippet = '';
+    }
+
+    // Synthesize unified diff blocks for untracked new files so blind reviewers see 100% of new code
+    if (!headRef && untrackedFiles.length > 0) {
+      const extraBlocks = [];
+      for (const rel of untrackedFiles) {
+        const full = path.join(root, rel);
+        if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
+        const sz = fs.statSync(full).size;
+        if (sz > 256 * 1024) {
+          extraBlocks.push(
+            `diff --git a/${rel} b/${rel}\nnew file (untracked, ${sz} bytes omitted)\n`
+          );
+          continue;
+        }
+        const rawBuf = fs.readFileSync(full);
+        if (rawBuf.includes(0)) {
+          extraBlocks.push(`diff --git a/${rel} b/${rel}\nBinary untracked file (${sz} bytes)\n`);
+          continue;
+        }
+        const lines = rawBuf.toString('utf8').split(/\r?\n/);
+        const plusLines = lines.map((l) => `+${l}`).join('\n');
+        extraBlocks.push(
+          `diff --git a/${rel} b/${rel}\nnew file mode 100644\n--- /dev/null\n+++ b/${rel}\n@@ -0,0 +1,${lines.length} @@\n${plusLines}`
+        );
+      }
+      if (extraBlocks.length > 0) {
+        diffSnippet = [diffSnippet.trimEnd(), ...extraBlocks].filter(Boolean).join('\n\n') + '\n';
+      }
+    }
+  }
+
+  const redactSecretRe = new RegExp(
+    [
+      '-----BEGIN ' + '(?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END ' + '(?:RSA |EC |OPENSSH )?PRIVATE KEY-----',
+      '-----BEGIN ' + '(?:RSA |EC |OPENSSH )?PRIVATE KEY-----',
+      'ghp' + '_[A-Za-z0-9]{20,}',
+      'github_pat' + '_[A-Za-z0-9_]{20,}',
+      'sk-(?:proj-)?[A-Za-z0-9_-]{20,}',
+      'AKIA' + '[0-9A-Z]{16}',
+    ].join('|'),
+    'g'
+  );
+  let sanitizedDiff = diffSnippet.replace(redactSecretRe, '[REDACTED_SECRET]');
+  if (checkPrivacy) {
+    sanitizedDiff = sanitizedDiff.replace(buildPiiRegex('g'), '[REDACTED_PII]');
+  }
+  const truncated = sanitizedDiff.length > maxDiffChars;
+  const boundedDiff = truncated
+    ? `${sanitizedDiff.slice(0, maxDiffChars)}\n... [truncated ${sanitizedDiff.length - maxDiffChars} chars]`
+    : sanitizedDiff;
+
+  const gateSnap = runGate(root, {
+    testCmd,
+    checkPrivacy,
+    freezeUi,
+    noNewDeps,
+    strict,
+    baseRef,
+    headRef,
+  });
+
+  const markdown = [
+    '# Zero-Defense Blind Verification Packet (只读独立挑刺盲验包)',
+    '',
+    '> 角色指令：你是只读独立终审员（严禁递归调用 `swarm` 或修改业务文件）。不要采信任何作者口头解释，只依据下方事前规格、真实代码变更与验收命令自行核查：假设方案里藏着 1 个会让结论翻车或上线出错的硬伤，只报有具体文件路径、行号或触发路径的真问题；若无实锤硬伤，直接输出「未发现实锤阻断」。',
+    '',
+    '## 1. 事前目标与完成规格 (Spec)',
+    cleanSpec,
+    '',
+    `## 2. 变更文件清单 (${changedFiles.length})`,
+    changedFiles.length ? changedFiles.map((f) => `- \`${f}\``).join('\n') : '- (working tree clean against baseRef)',
+    '',
+    '## 3. 机械门禁回执 (0-Token Gate Receipt)',
+    `- Gate Status: \`${gateSnap.ok ? 'PASS' : 'BLOCK'}\` | Determinism Score: \`${gateSnap.determinismScore}/100\``,
+    `- Replay Seeds: \`${gateSnap.seeds.locked} locked / ${gateSnap.seeds.failing} failing\``,
+    `- Judge-Check: \`${gateSnap.judge.blockCount} block / ${gateSnap.judge.warnCount} warn\``,
+    gateSnap.blockingReasons.length ? `- Blocking Reasons: ${gateSnap.blockingReasons.join('; ')}` : '- Blocking Reasons: none',
+    '',
+    '## 4. 独立复验命令 (Verification Command)',
+    `\`${testCmd || `node "${path.join(DEFAULT_SKILL_DIR, 'scripts', 'dt.mjs')}" gate "${root}"`}\``,
+    '',
+    '## 5. 代码统一差异快照 (Sanitized Unified Diff)',
+    '```diff',
+    boundedDiff || '(no tracked diff against baseRef)',
+    '```',
+    '',
+  ].join('\n');
+
+  let savedTo = null;
+  if (outPath) {
+    savedTo = path.resolve(outPath);
+    fs.mkdirSync(path.dirname(savedTo), { recursive: true });
+    fs.writeFileSync(savedTo, markdown, 'utf8');
+  }
+
+  return {
+    ok: true,
+    root,
+    changedFiles,
+    diffTruncated: truncated,
+    gateOk: gateSnap.ok,
+    savedTo,
+    markdown,
+    issues: [],
+  };
+}
+
+export function parseCliArgv(rawArgs = []) {
+  const boolFlags = new Set([
+    '--public',
+    '--dry-run',
+    '--benchmark',
+    '--explicit',
+    '--summary',
+    '--freeze-ui',
+    '--no-new-deps',
+    '--strict',
+    '--markdown',
+  ]);
+  const valueFlags = new Set([
+    '--days',
+    '--repo',
+    '--kind',
+    '--mech',
+    '--label',
+    '--base',
+    '--head',
+    '--test',
+    '--spec',
+    '--out',
+  ]);
+  const flags = new Set();
+  /** @type {Record<string, string>} */
+  const opts = {};
+  const pos = [];
+  const errors = [];
+
+  for (let i = 0; i < rawArgs.length; i++) {
+    const token = rawArgs[i];
+    if (!token.startsWith('--')) {
+      pos.push(token);
+      continue;
+    }
+    const eqIdx = token.indexOf('=');
+    if (eqIdx !== -1) {
+      const key = token.slice(0, eqIdx);
+      const val = token.slice(eqIdx + 1);
+      if (valueFlags.has(key)) {
+        opts[key.slice(2)] = val;
+        flags.add(token);
+      } else if (boolFlags.has(key)) {
+        if (val !== 'false' && val !== '0') flags.add(key);
+      } else {
+        errors.push(`Unknown CLI option: ${key}`);
+      }
+      continue;
+    }
+    if (boolFlags.has(token)) {
+      flags.add(token);
+      continue;
+    }
+    if (valueFlags.has(token)) {
+      const next = rawArgs[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        errors.push(`Missing value for CLI option: ${token}`);
+      } else {
+        opts[token.slice(2)] = next;
+        flags.add(`${token}=${next}`);
+        i += 1;
+      }
+      continue;
+    }
+    errors.push(`Unknown CLI option: ${token}`);
+  }
+  return { ok: errors.length === 0, flags, opts, pos, errors };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
-  const rawArgs = process.argv.slice(2);
-  const flags = new Set(rawArgs.filter((a) => a.startsWith('--')));
-  const daysFlag = rawArgs.find((a) => a.startsWith('--days='));
-  const pos = rawArgs.filter((a) => !a.startsWith('--'));
+  const parsedCli = parseCliArgv(process.argv.slice(2));
+  if (!parsedCli.ok) {
+    console.error(JSON.stringify({ ok: false, errors: parsedCli.errors }, null, 2));
+    process.exit(2);
+  }
+  const { flags, opts, pos } = parsedCli;
   const [cmd = 'doctor', arg1, arg2, arg3, arg4, arg5] = pos;
   const checkPrivacy = flags.has('--public');
   const dryRun = flags.has('--dry-run');
 
-  if (cmd === 'doctor') {
+  if (cmd === 'route') {
+    const benchFlag = flags.has('--benchmark');
+    if (benchFlag) {
+      const goldenFile = arg1
+        ? path.resolve(arg1)
+        : path.join(DEFAULT_SKILL_DIR, 'benchmarks', 'route-golden.json');
+      const cases = JSON.parse(fs.readFileSync(goldenFile, 'utf8'));
+      const res = evaluateRouteBenchmark(cases, { skillDir: DEFAULT_SKILL_DIR });
+      console.log(JSON.stringify(res, null, 2));
+      process.exit(res.ok ? 0 : 1);
+    }
+    const utterance = pos.slice(1).join(' ');
+    const res = runRoute(utterance, {
+      repoDir: opts.repo || process.cwd(),
+      skillDir: DEFAULT_SKILL_DIR,
+      explicit: flags.has('--explicit'),
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'doctor') {
     const target = arg1 ? path.resolve(arg1) : DEFAULT_SKILL_DIR;
     const res = runDoctor(target, { checkPrivacy });
     console.log(JSON.stringify(res, null, 2));
@@ -1913,7 +3256,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
   } else if (cmd === 'pulse') {
-    const days = daysFlag ? Number(daysFlag.split('=')[1]) || 30 : 30;
+    const days = opts.days ? Number(opts.days) || 30 : 30;
     const res = runPulse(arg1 || process.cwd(), { days });
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === 'impossible') {
@@ -1946,7 +3289,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
   } else if (cmd === 'evolve') {
-    const evoSubs = new Set(['check', 'log', 'status']);
+    const evoSubs = new Set(['check', 'log', 'status', 'eval', 'snapshot', 'rollback']);
     let target = DEFAULT_SKILL_DIR;
     let sub = 'status';
     let cArg = arg3;
@@ -1961,17 +3304,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
       target = arg1;
       sub = arg2 || 'status';
     } else {
-      console.error('Usage: dt.mjs evolve [dir] <check|log|status> [rule/summary] [evidence] [--kind=add|correct|prune] [--mech=...]');
+      console.error(
+        'Usage: dt.mjs evolve [dir] <check|log|status|eval|snapshot|rollback> [rule/summary/label] [evidence] [--kind=add|correct|prune] [--mech=...] [--test=...]'
+      );
       process.exit(2);
     }
-    const kindFlag = [...flags].find((f) => f.startsWith('--kind='));
-    const mechFlag = [...flags].find((f) => f.startsWith('--mech='));
     const res = runEvolve(target, sub, {
       candidate: cArg,
       summary: cArg,
       evidence: eArg,
-      kind: kindFlag ? kindFlag.split('=')[1] : 'add',
-      mechanism: mechFlag ? mechFlag.split('=')[1] : 'test',
+      label: opts.label !== undefined ? opts.label : cArg || '',
+      kind: opts.kind || 'add',
+      mechanism: opts.mech || 'test',
+      testCmd: opts.test || '',
     });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
@@ -2029,7 +3374,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
   } else if (cmd === 'fleet') {
-    const days = daysFlag ? Number(daysFlag.split('=')[1]) || 30 : 30;
+    const days = opts.days ? Number(opts.days) || 30 : 30;
     const res = runFleetHarness(arg1, { days });
     if (flags.has('--summary') && res.ok) {
       console.log(
@@ -2053,11 +3398,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     }
     process.exit(res.ok ? 0 : 1);
   } else if (cmd === 'judge-check') {
-    const baseFlag = [...flags].find((f) => f.startsWith('--base='));
-    const headFlag = [...flags].find((f) => f.startsWith('--head='));
     const res = runJudgeCheck(arg1 || process.cwd(), {
-      baseRef: baseFlag ? baseFlag.slice('--base='.length) : 'HEAD',
-      headRef: headFlag ? headFlag.slice('--head='.length) : '',
+      baseRef: opts.base || 'HEAD',
+      headRef: opts.head || '',
       freezeUi: flags.has('--freeze-ui'),
       noNewDeps: flags.has('--no-new-deps'),
       strict: flags.has('--strict'),
@@ -2096,10 +3439,38 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
         : manageZpd(ledger, sub, { topic: a1, domain: a2, difficulty: a3, summary: a4 });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'gate') {
+    const res = runGate(arg1 || process.cwd(), {
+      testCmd: opts.test || '',
+      checkPrivacy,
+      freezeUi: flags.has('--freeze-ui'),
+      noNewDeps: flags.has('--no-new-deps'),
+      strict: flags.has('--strict'),
+      baseRef: opts.base || 'HEAD',
+      headRef: opts.head || '',
+    });
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
+  } else if (cmd === 'blind-pack') {
+    const res = compileBlindPack(arg1 || process.cwd(), {
+      spec: opts.spec !== undefined ? opts.spec : arg2 || '',
+      testCmd: opts.test || '',
+      baseRef: opts.base || 'HEAD',
+      headRef: opts.head || '',
+      outPath: opts.out || '',
+      checkPrivacy,
+      freezeUi: flags.has('--freeze-ui'),
+      noNewDeps: flags.has('--no-new-deps'),
+      strict: flags.has('--strict'),
+    });
+    if (flags.has('--markdown') && res.ok) {
+      console.log(res.markdown);
+    } else {
+      console.log(JSON.stringify(res, null, 2));
+    }
+    process.exit(res.ok ? 0 : 1);
   } else {
-    console.error(
-      `Unknown subcommand: ${cmd}. Use: doctor | no-prose | cruise-init | ecosystem | push-check | ship | pulse | impossible | evolve | worktree | harness | seed | fleet | judge-check | install-hook | zpd`
-    );
+    console.error(`Unknown subcommand: ${cmd}. Use: ${CLI_SUBCOMMANDS.join(' | ')}`);
     process.exit(2);
   }
 }

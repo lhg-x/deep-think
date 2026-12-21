@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 ZPD-LEDGER.tsv
+EVOLUTION.tsv
+.deep-think/snapshots/
