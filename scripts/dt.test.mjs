@@ -804,6 +804,36 @@ test('manageZpd tracks covered topics, sanitizes TSV, and dynamically clamps dif
 
     // Invalid feedback rejected
     assert.equal(manageZpd(ledger, 'rate', { feedback: 'bogus' }).ok, false);
+
+    // Anti-pileup guard (v2.0): unrated delivered entry blocks scheduled log until rated
+    const freshLog = manageZpd(ledger, 'log', { topic: '金曼公式', domain: '排队论', difficulty: 3 });
+    assert.equal(freshLog.hasUnread, true);
+    assert.equal(freshLog.canPushScheduled, false);
+    assert.equal(freshLog.unreadTopic, '金曼公式');
+
+    const blockedSched = manageZpd(ledger, 'log', {
+      topic: '利特尔法则',
+      domain: '排队论',
+      difficulty: 3,
+      scheduled: true,
+    });
+    assert.equal(blockedSched.ok, false);
+    assert.equal(blockedSched.blocked, true);
+    assert.equal(blockedSched.reason, 'unread-anti-pileup');
+    assert.equal(blockedSched.totalArticles, freshLog.totalArticles);
+
+    // Rating clears unread flag and unlocks scheduled push again
+    const unlocked = manageZpd(ledger, 'rate', { feedback: '2', takeaway: '[quiz:B A C] ok' });
+    assert.equal(unlocked.hasUnread, false);
+    assert.equal(unlocked.canPushScheduled, true);
+    const allowedSched = manageZpd(ledger, 'log', {
+      topic: '利特尔法则',
+      domain: '排队论',
+      difficulty: 3,
+      scheduled: true,
+    });
+    assert.equal(allowedSched.ok, true);
+    assert.equal(allowedSched.hasUnread, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

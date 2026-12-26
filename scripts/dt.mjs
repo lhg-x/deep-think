@@ -2242,6 +2242,7 @@ export function manageZpd(
     summary = '',
     feedback = '',
     takeaway = '',
+    scheduled = false,
   } = {}
 ) {
   const header = 'ts\ttopic\tdomain\tdifficulty\tstatus\tfeedback\ttakeaway\tsummary';
@@ -2313,14 +2314,19 @@ export function manageZpd(
 
   const buildStatus = (rows) => {
     const recommendedDifficulty = computeRecommended(rows);
+    const last = rows.length ? rows[rows.length - 1] : null;
+    const hasUnread = Boolean(last && last.status === 'delivered' && !last.feedback);
     return {
       ok: true,
       ledgerPath,
       exists: fs.existsSync(ledgerPath),
       totalArticles: rows.length,
       ratedCount: rows.filter((r) => r.feedback).length,
-      currentDifficulty: rows.length ? rows[rows.length - 1].difficulty : 3,
+      currentDifficulty: last ? last.difficulty : 3,
       recommendedDifficulty,
+      hasUnread,
+      unreadTopic: hasUnread && last ? last.topic : '',
+      canPushScheduled: !hasUnread,
       coveredTopics: rows.map((r) => r.topic).filter(Boolean),
       recent: rows.slice(-5),
     };
@@ -2341,6 +2347,16 @@ export function manageZpd(
       return { ok: false, error: 'Missing topic for zpd log' };
     }
     const rows = readRows();
+    const last = rows.length ? rows[rows.length - 1] : null;
+    if (scheduled && last && last.status === 'delivered' && !last.feedback) {
+      return {
+        ...buildStatus(rows),
+        ok: false,
+        blocked: true,
+        reason: 'unread-anti-pileup',
+        error: `Anti-pileup guard: previous article "${last.topic}" is still unrated. Rate it first or omit --scheduled to override.`,
+      };
+    }
     const recDiff = difficulty === undefined || difficulty === '' ? computeRecommended(rows) : clampDiff(difficulty);
     rows.push({
       ts: new Date().toISOString(),
@@ -3166,6 +3182,7 @@ export function parseCliArgv(rawArgs = []) {
     '--no-new-deps',
     '--strict',
     '--markdown',
+    '--scheduled',
   ]);
   const valueFlags = new Set([
     '--days',
@@ -3477,7 +3494,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     const res =
       sub === 'rate'
         ? manageZpd(ledger, sub, { feedback: a1, takeaway: a2 })
-        : manageZpd(ledger, sub, { topic: a1, domain: a2, difficulty: a3, summary: a4 });
+        : manageZpd(ledger, sub, {
+            topic: a1,
+            domain: a2,
+            difficulty: a3,
+            summary: a4,
+            scheduled: flags.has('--scheduled'),
+          });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
   } else if (cmd === 'gate') {
